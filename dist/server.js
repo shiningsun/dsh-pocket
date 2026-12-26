@@ -91,6 +91,24 @@ async function handle(deps, streams, request, response) {
         const archived = ctx.workspaceRegistry.archivedSessionIds;
         return json(response, 200, { items: items.filter(item => item.origin !== 'subagent').map(item => projectSummary(item, archived)), serverTime });
     }
+    if (route === 'GET /v1/workspaces') {
+        const items = ctx.workspaceRegistry.list().map(({ id, title, path }) => ({ workspaceId: id, title, path }));
+        return json(response, 200, { items });
+    }
+    if (route === 'POST /v1/sessions') {
+        const { requestId, workspaceId } = await readJson(request, config.maxRequestBodyBytes);
+        if (typeof requestId !== 'string' || !UUID.test(requestId))
+            invalid('requestId must be a UUID.');
+        // Only a known workspace can be named: the phone never supplies a directory.
+        if (workspaceId !== undefined && typeof workspaceId !== 'string')
+            invalid('workspaceId must be a string.');
+        // Deriving the identity from the request makes a retry return the same Session.
+        const created = await ctx.sessionController.create({
+            sessionId: `session-${requestId.toLowerCase()}`,
+            ...(workspaceId === undefined ? {} : { workspaceId }),
+        });
+        return json(response, 201, { sessionId: created.sessionId });
+    }
     const open = () => {
         if (streams.size >= config.maxSseClients)
             throw new ApiError(429, 'rate-limited', 'Too many open streams.', true);

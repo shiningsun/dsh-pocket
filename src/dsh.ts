@@ -28,6 +28,7 @@ export interface SessionController {
   events(request: object, signal: AbortSignal): Promise<{ records: { event: WireEvent }[]; hasMore: boolean; cursor: number }>
   follow(request: object, signal: AbortSignal): AsyncIterable<FollowFrame>
   prompt(request: object, signal: AbortSignal): Promise<{ accepted: true }>
+  create(request: { sessionId: string; workspaceId?: string }): Promise<{ sessionId: string }>
 }
 
 export interface Agent {
@@ -41,7 +42,10 @@ export interface Agent {
 
 export interface HostContext {
   sessionController: SessionController
-  workspaceRegistry: { archivedSessionIds: readonly string[] }
+  workspaceRegistry: {
+    archivedSessionIds: readonly string[]
+    list(): readonly { id: string; path: string; title: string }[]
+  }
   logger?: { info(message: string): void; warn(message: string): void }
   on(name: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): unknown
   effect(callback: () => () => unknown): unknown

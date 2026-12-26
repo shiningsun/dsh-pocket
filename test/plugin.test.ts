@@ -22,8 +22,10 @@ let followAborted = false
 const event = (type: string, seq: number, data: any, surfaceOp?: unknown) => ({ type, seq, time: 0, data, surfaceOp })
 const userEvent = event('user/message', 1, { id: 'm1', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }, 'append')
 
+const creations: any[] = []
+
 const ctx = {
-  workspaceRegistry: { archivedSessionIds: ['old'] },
+  workspaceRegistry: { archivedSessionIds: ['old'], list: () => [{ id: 'w1', title: 'Work', path: '/work', sessionIds: ['a'] }] },
   sessionController: {
     list: async () => ({ items: [
       { sessionId: 'a', updatedAt: 0, running: false, blank: false, projections: { values: { title: 'A' } } },
@@ -36,6 +38,11 @@ const ctx = {
       yield { type: 'assistant-stream' as const, frame: { type: 'chunk' as const, attemptId: 't', index: 0, chunk: { type: 'text-delta', text: 'yo' } } }
       await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
       followAborted = true
+    },
+    create: async (request: any) => {
+      if (request.workspaceId === 'gone') throw Object.assign(new Error('x'), { code: 'workspace/not-found' })
+      creations.push(request)
+      return { sessionId: request.sessionId }
     },
     prompt: async (request: any) => { prompts.push(request); return { accepted: true as const } },
   },
@@ -190,4 +197,15 @@ test('a failed turn is reported with a redacted message', async () => {
   listeners.get('session/event')![0]!({ id: 'a' }, event('turn/end', 3, { reason: { kind: 'error', error: { message: 'bad token=abc123' } } }))
   assert.deepEqual(await sse.until('session-status'), { sessionId: 'a', state: 'failed', errorMessage: 'bad token=[redacted]' })
   sse.close()
+})
+
+test('creates a Session in a known workspace only', async () => {
+  assert.deepEqual((await call('/v1/workspaces')).body.items, [{ workspaceId: 'w1', title: 'Work', path: '/work' }])
+  const requestId = randomUUID()
+  const created = await call('/v1/sessions', { method: 'POST', body: { requestId, workspaceId: 'w1', cwd: '/etc' } })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.sessionId, `session-${requestId}`)
+  assert.deepEqual(creations.at(-1), { sessionId: `session-${requestId}`, workspaceId: 'w1' })
+  assert.equal((await call('/v1/sessions', { method: 'POST', body: { requestId, workspaceId: 'gone' } })).status, 404)
+  assert.equal((await call('/v1/sessions', { method: 'POST', body: {} })).status, 400)
 })
