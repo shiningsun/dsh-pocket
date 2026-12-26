@@ -1,0 +1,7 @@
+# allowedLogin and publicHost must be set before the plugin will activate.
+- insert:
+    - id: dsh-android-companion
+      name: '@local/dsh-android-companion'
+      config:
+        allowedLogin: ''
+        publicHost: ''

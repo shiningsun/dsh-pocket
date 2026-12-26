@@ -1,0 +1,53 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { resolveConfig, type Config } from './config.ts'
+import type { HostContext } from './dsh.ts'
+import { Hub } from './hub.ts'
+import { buildServer } from './server.ts'
+
+export const name = 'dsh-android-companion'
+export const inject = ['sessionController', 'workspaceRegistry']
+
+/** A random identity, so the app can tell when a URL reaches a different Host. */
+async function loadHostId(directory: string): Promise<string> {
+  const file = join(directory, 'host.json')
+  await mkdir(directory, { recursive: true })
+  try {
+    await writeFile(file, JSON.stringify({ hostId: randomUUID() }), { flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  return JSON.parse(await readFile(file, 'utf8')).hostId
+}
+
+// Cordis reads the return value of `apply` as an effect, so it must return nothing.
+export async function apply(ctx: HostContext, input: Partial<Config>): Promise<void> {
+  await start(ctx, input)
+}
+
+export async function start(ctx: HostContext, input: Partial<Config>) {
+  const config = resolveConfig(input)
+  const directory = config.stateDir ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'android-companion')
+  const hostId = await loadHostId(directory)
+  const lifetime = new AbortController()
+  const hub = new Hub()
+  const { server, close } = buildServer({ ctx, config, hub, hostId, lifetime: lifetime.signal })
+
+  ctx.effect(() => async () => {
+    lifetime.abort()
+    await close()
+  })
+  hub.attach(ctx, lifetime.signal)
+  // Awaited so a busy port fails activation.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(config.port, config.host, () => {
+      server.off('error', reject)
+      resolve()
+    })
+  })
+  ctx.logger?.info(`android companion listening on http://${config.host}:${config.port}`)
+  return server
+}

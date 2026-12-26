@@ -1,0 +1,38 @@
+export class ApiError extends Error {
+    status;
+    code;
+    retryable;
+    constructor(status, code, message, retryable = false) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.retryable = retryable;
+    }
+}
+const remote = {
+    'session/not-found': [404, 'session-not-found', 'The requested Session is not available.'],
+    'session/invalid-time-zone': [400, 'invalid-time-zone', 'The time zone is not valid.'],
+    'gateway/bad-request': [400, 'validation-failed', 'DSH rejected the request.'],
+    'session/agent-busy': [409, 'agent-busy', 'The Agent did not accept the prompt.'],
+    'session/writer-held': [503, 'dsh-unavailable', 'The Session is in use elsewhere.', true],
+    'gateway/cancelled': [503, 'dsh-unavailable', 'The request was cancelled.', true],
+};
+/** Map any thrown value to the public vocabulary without leaking DSH messages. */
+export function toApiError(error) {
+    if (error instanceof ApiError)
+        return error;
+    const code = error?.code;
+    const known = typeof code === 'string' ? remote[code] : undefined;
+    if (known !== undefined)
+        return new ApiError(...known);
+    return new ApiError(500, 'internal-error', 'The companion could not complete the request.', true);
+}
+/** Strip likely secrets and home paths from an Agent failure message and cap it. */
+export function redact(message) {
+    return message
+        .replace(/\b(sk|pk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}/g, '[redacted]')
+        .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+        .replace(/\b(api[_-]?key|token|password|secret)(["']?\s*[=:]\s*["']?)[^\s"',&]+/gi, '$1$2[redacted]')
+        .replace(/([A-Za-z]:[\\/]Users[\\/]|\/home\/|\/Users\/)[^\\/\s"']+/g, '$1[user]')
+        .slice(0, 500);
+}

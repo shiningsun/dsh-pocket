@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { resolveConfig } from '../src/config.ts'
+import { redact } from '../src/errors.ts'
+import { decodeHeader } from '../src/identity.ts'
+import { start } from '../src/index.ts'
+import { projectEvent } from '../src/projection.ts'
+
+const HOST = 'desk.example.ts.net:8443'
+const LOGIN = 'owner@example.com'
+const listeners = new Map<string, Function[]>()
+const disposers: Function[] = []
+const prompts: any[] = []
+let followAborted = false
+
+const event = (type: string, seq: number, data: any, surfaceOp?: unknown) => ({ type, seq, time: 0, data, surfaceOp })
+const userEvent = event('user/message', 1, { id: 'm1', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }, 'append')
+
+const ctx = {
+  workspaceRegistry: { archivedSessionIds: ['old'] },
+  sessionController: {
+    list: async () => ({ items: [
+      { sessionId: 'a', updatedAt: 0, running: false, blank: false, projections: { values: { title: 'A' } } },
+      { sessionId: 'child', updatedAt: 0, running: false, blank: false, origin: 'subagent' },
+    ] }),
+    events: async () => ({ records: [{ event: userEvent }], hasMore: false, cursor: 1 }),
+    async *follow(request: any, signal: AbortSignal) {
+      if (request.address.sessionId === 'missing') throw Object.assign(new Error('secret path'), { code: 'session/not-found' })
+      yield { type: 'snapshot' as const, records: [{ event: userEvent }], hasMore: false, cursor: 1 }
+      yield { type: 'assistant-stream' as const, frame: { type: 'chunk' as const, attemptId: 't', index: 0, chunk: { type: 'text-delta', text: 'yo' } } }
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+      followAborted = true
+    },
+    prompt: async (request: any) => { prompts.push(request); return { accepted: true as const } },
+  },
+  on(name: string, listener: Function, options?: { prepend?: boolean }) {
+    const list = listeners.get(name) ?? []
+    if (options?.prepend) list.unshift(listener)
+    else list.push(listener)
+    listeners.set(name, list)
+  },
+  effect(callback: () => Function) { disposers.push(callback()) },
+}
+
+let port = 0
+let stateDir = ''
+
+before(async () => {
+  stateDir = await mkdtemp(join(tmpdir(), 'companion-'))
+  const server = await start(ctx, { allowedLogin: LOGIN, publicHost: HOST, port: 0, stateDir })
+  port = (server.address() as AddressInfo).port
+})
+
+after(async () => {
+  for (const dispose of disposers) await dispose()
+  await rm(stateDir, { recursive: true, force: true })
+})
+
+const identity = { host: HOST, 'tailscale-user-login': LOGIN }
+
+function call(path: string, options: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
+  return new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const request = httpRequest({
+      port, path, method: options.method ?? 'GET',
+      headers: { ...(options.headers ?? identity), ...(options.body === undefined ? {} : { 'content-type': 'application/json' }) },
+    }, (response) => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode!, body: JSON.parse(text) }))
+    })
+    request.on('error', reject)
+    request.end(options.body === undefined ? undefined : JSON.stringify(options.body))
+  })
+}
+
+/** Open an SSE stream and wait for named events. */
+function stream(path: string) {
+  let text = ''
+  let wake = () => {}
+  const request = httpRequest({ port, path, headers: identity })
+  request.on('response', response => response.on('data', (chunk) => { text += chunk; wake() }))
+  request.on('error', () => {})
+  request.end()
+  return {
+    async until(name: string): Promise<any> {
+      for (;;) {
+        const match = new RegExp(`event: ${name}\\ndata: (.*)\\n`).exec(text)
+        if (match) { text = text.slice(match.index + match[0].length); return JSON.parse(match[1]!) }
+        await new Promise<void>(resolve => { wake = resolve })
+      }
+    },
+    close: () => request.destroy(),
+  }
+}
+
+test('config requires a login and a published host', () => {
+  assert.throws(() => resolveConfig({}), /allowedLogin/)
+  assert.throws(() => resolveConfig({ allowedLogin: LOGIN, publicHost: HOST, host: '0.0.0.0' }), /127/)
+})
+
+test('caller checks', async () => {
+  assert.equal((await call('/health', { headers: { host: HOST } })).status, 200)
+  assert.equal((await call('/v1/me', { headers: { host: HOST } })).status, 401)
+  assert.equal((await call('/v1/me', { headers: { ...identity, 'tailscale-user-login': 'x@example.com' } })).status, 403)
+  assert.equal((await call('/v1/me', { headers: { ...identity, host: 'evil.example' } })).status, 403)
+  assert.equal((await call('/health', { headers: { ...identity, origin: 'https://evil.example' } })).status, 403)
+  assert.equal((await call('/v1/me')).body.login, LOGIN)
+  assert.equal(decodeHeader('=?utf-8?q?Ferris_B=C3=BCller?='), 'Ferris Büller')
+})
+
+test('list hides subagents and history is projected', async () => {
+  const list = await call('/v1/sessions')
+  assert.deepEqual(list.body.items.map((item: any) => [item.sessionId, item.title]), [['a', 'A']])
+  const history = await call('/v1/sessions/a/history')
+  assert.equal(history.body.items[0].text, 'hi')
+  assert.equal((await call('/v1/sessions/a/history?beforeSeq=-1')).status, 400)
+})
+
+test('projection drops system, synthetic and replacement records', () => {
+  assert.equal(projectEvent(event('system/message', 1, {}), redact), undefined)
+  assert.equal(projectEvent(event('request/header', 1, { header: {} }), redact), undefined)
+  assert.equal(projectEvent(event('user/message', 1, { content: [{ type: 'text', text: 'x' }], source: { kind: 'user-approval' } }), redact), undefined)
+  assert.equal(projectEvent({ ...userEvent, surfaceOp: { op: 'replace' } }, redact), undefined)
+  assert.equal(redact('key sk-abcdefgh12345 at C:\\Users\\bob\\x'), 'key [redacted] at C:\\Users\\[user]\\x')
+})
+
+test('prompt validation and admission', async () => {
+  const requestId = randomUUID()
+  const post = (id: string, body: unknown) => call(`/v1/sessions/${id}/prompts`, { method: 'POST', body })
+  assert.equal((await post('a', { requestId: 'no', text: 'x' })).status, 400)
+  assert.equal((await post('a', { requestId, text: '  ' })).status, 400)
+  assert.equal((await post('a', { requestId, text: 'x'.repeat(32_769) })).status, 413)
+  assert.equal((await post('old', { requestId, text: 'x' })).body.error.code, 'session-archived')
+  assert.equal((await post('a', { requestId, text: '漢'.repeat(32_768) })).status, 202)
+  assert.equal(prompts.at(-1).requestId, requestId)
+})
+
+test('session stream sends reset and deltas and aborts the follow on close', async () => {
+  const missing = await call('/v1/sessions/missing/stream')
+  assert.equal(missing.status, 404)
+  assert.doesNotMatch(JSON.stringify(missing.body), /secret/)
+  const sse = stream('/v1/sessions/a/stream')
+  assert.equal((await sse.until('reset')).items[0].text, 'hi')
+  assert.equal((await sse.until('assistant-delta')).textDelta, 'yo')
+  sse.close()
+  while (!followAborted) await new Promise(resolve => setTimeout(resolve, 5))
+})
+
+const agent = { id: 'a', session: { id: 'a', header: {}, snapshotEvents: () => [event('tool/call', 2, { callId: 'c', arguments: 'npm publish' })] } }
+const ask = (next: () => Promise<string>, signal?: AbortSignal) =>
+  listeners.get('approval/request')![0]!({ agent, toolName: 'bash', callId: 'c', signal }, next) as Promise<string>
+const never = () => new Promise<string>(() => {})
+
+test('phone answers an approval', async () => {
+  const sse = stream('/v1/events')
+  await sse.until('attention')
+  const outcome = ask(async () => 'unavailable')
+  const approval = await sse.until('approval-requested')
+  assert.equal(approval.detail, 'npm publish')
+  const decide = (decision: string) => call(`/v1/approvals/${approval.approvalId}/decision`, { method: 'POST', body: { decision } })
+  assert.equal((await decide('allow-once')).body.outcome, 'allowed-once')
+  assert.equal(await outcome, 'allowed-once')
+  assert.equal((await decide('allow-once')).status, 200)
+  assert.equal((await decide('reject')).body.error.code, 'approval-resolved')
+  sse.close()
+})
+
+test('desktop or cancellation settles an approval', async () => {
+  const sse = stream('/v1/events')
+  await sse.until('attention')
+  assert.equal(await ask(async () => 'rejected'), 'rejected')
+  assert.equal((await sse.until('approval-resolved')).outcome, 'rejected')
+  const abort = new AbortController()
+  const outcome = ask(never, abort.signal)
+  await sse.until('approval-requested')
+  abort.abort()
+  assert.equal(await outcome, 'cancelled')
+  sse.close()
+})
+
+test('a failed turn is reported with a redacted message', async () => {
+  const sse = stream('/v1/events')
+  await sse.until('attention')
+  listeners.get('session/event')![0]!({ id: 'a' }, event('turn/end', 3, { reason: { kind: 'error', error: { message: 'bad token=abc123' } } }))
+  assert.deepEqual(await sse.until('session-status'), { sessionId: 'a', state: 'failed', errorMessage: 'bad token=[redacted]' })
+  sse.close()
+})
