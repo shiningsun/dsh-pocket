@@ -8,7 +8,7 @@ import { speechStatus, transcribe } from './speech.js';
 import { SseStream } from './sse.js';
 import { upload } from './uploads.js';
 export const API_VERSION = 1;
-const PLUGIN_VERSION = '0.6.0';
+const PLUGIN_VERSION = '0.6.1';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 30;
 export function buildServer(deps) {

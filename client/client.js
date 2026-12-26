@@ -40,8 +40,8 @@ window.__ModuleLoader__.load({
     const button = (primary, disabled) => ({
       ...text, height: 30, padding: '0 14px', borderRadius: 8, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
       border: primary ? 'none' : '1px solid var(--dsw-alias-border-l1)',
-      background: primary ? 'var(--dsw-alias-brand-primary)' : 'transparent',
-      color: primary ? '#fff' : 'var(--dsw-alias-label-primary)',
+      background: primary ? 'var(--dsw-alias-button-primary-fill)' : 'transparent',
+      color: primary ? 'var(--dsw-alias-label-primary-foreground)' : 'var(--dsw-alias-label-primary)',
     })
 
     function Settings({ form }) {
