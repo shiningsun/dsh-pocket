@@ -12,7 +12,7 @@ import { SseStream } from './sse.ts'
 import { upload } from './uploads.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.4.0'
+const PLUGIN_VERSION = '0.5.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 
@@ -117,7 +117,7 @@ async function handle(deps: Deps, streams: Set<SseStream>, request: IncomingMess
   if (route === 'GET /v1/permissions') return json(response, 200, permissionChoices(ctx))
 
   if (route === 'GET /v1/workspaces') {
-    const items = ctx.workspaceRegistry.list().map(({ id, title, path }) => ({ workspaceId: id, title, path }))
+    const items = ctx.workspaceRegistry.list().map(({ id, title, path, sessionIds }) => ({ workspaceId: id, title, path, sessionIds }))
     return json(response, 200, { items })
   }
 

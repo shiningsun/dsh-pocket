@@ -69,7 +69,7 @@ export interface HostContext {
   sessionController: SessionController
   workspaceRegistry: {
     archivedSessionIds: readonly string[]
-    list(): readonly { id: string; path: string; title: string }[]
+    list(): readonly { id: string; path: string; title: string; sessionIds: readonly string[] }[]
   }
   permissionPresets: { catalog(): { options: readonly { value: string; name: string; description?: string }[] } }
   commands: {

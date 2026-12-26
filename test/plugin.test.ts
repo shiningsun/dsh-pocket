@@ -232,7 +232,7 @@ test('a failed turn is reported with a redacted message', async () => {
 })
 
 test('creates a Session in a known workspace only', async () => {
-  assert.deepEqual((await call('/v1/workspaces')).body.items, [{ workspaceId: 'w1', title: 'Work', path: '/work' }])
+  assert.deepEqual((await call('/v1/workspaces')).body.items, [{ workspaceId: 'w1', title: 'Work', path: '/work', sessionIds: ['a'] }])
   const requestId = randomUUID()
   const created = await call('/v1/sessions', { method: 'POST', body: { requestId, workspaceId: 'w1', cwd: '/etc' } })
   assert.equal(created.status, 201)
