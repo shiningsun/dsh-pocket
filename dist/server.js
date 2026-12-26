@@ -3,9 +3,10 @@ import { createServer } from 'node:http';
 import { ApiError, redact, toApiError } from './errors.js';
 import { checkLogin, checkOrigin } from './identity.js';
 import { projectEvent, projectRecords, projectSummary } from './projection.js';
+import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.js';
 import { SseStream } from './sse.js';
 export const API_VERSION = 1;
-const PLUGIN_VERSION = '0.1.0';
+const PLUGIN_VERSION = '0.2.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 30;
 export function buildServer(deps) {
@@ -91,6 +92,10 @@ async function handle(deps, streams, request, response) {
         const archived = ctx.workspaceRegistry.archivedSessionIds;
         return json(response, 200, { items: items.filter(item => item.origin !== 'subagent').map(item => projectSummary(item, archived)), serverTime });
     }
+    if (route === 'GET /v1/models')
+        return json(response, 200, await modelChoices(ctx));
+    if (route === 'GET /v1/permissions')
+        return json(response, 200, permissionChoices(ctx));
     if (route === 'GET /v1/workspaces') {
         const items = ctx.workspaceRegistry.list().map(({ id, title, path }) => ({ workspaceId: id, title, path }));
         return json(response, 200, { items });
@@ -133,7 +138,7 @@ async function handle(deps, streams, request, response) {
         const outcome = hub.decide(approvalId, body.decision === 'reject' ? 'rejected' : 'allowed-once');
         return json(response, 200, { approvalId, outcome });
     }
-    const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream)$/.exec(url.pathname);
+    const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream|settings|model|permission)$/.exec(url.pathname);
     if (match) {
         let sessionId;
         try {
@@ -145,6 +150,18 @@ async function handle(deps, streams, request, response) {
         if (!/^[A-Za-z0-9._:-]{1,200}$/.test(sessionId))
             invalid('The Session ID is not valid.');
         const address = { kind: 'session', sessionId };
+        if (request.method === 'GET' && match[2] === 'settings') {
+            return json(response, 200, await sessionSettings(ctx, sessionId, signal));
+        }
+        if (request.method === 'POST' && (match[2] === 'model' || match[2] === 'permission')) {
+            const body = await readJson(request, config.maxRequestBodyBytes);
+            if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+                throw new ApiError(409, 'session-archived', 'Restore this Session on the desktop first.');
+            }
+            return json(response, 200, match[2] === 'model'
+                ? await selectModel(ctx, sessionId, body)
+                : await setPermission(ctx, sessionId, body.preset, signal));
+        }
         if (request.method === 'GET' && match[2] === 'history') {
             const beforeSeq = integer(url.searchParams, 'beforeSeq');
             const throughSeq = integer(url.searchParams, 'throughSeq');

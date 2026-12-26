@@ -6,10 +6,11 @@ import { ApiError, redact, toApiError } from './errors.ts'
 import type { Hub } from './hub.ts'
 import { checkLogin, checkOrigin } from './identity.ts'
 import { projectEvent, projectRecords, projectSummary } from './projection.ts'
+import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.ts'
 import { SseStream } from './sse.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.1.0'
+const PLUGIN_VERSION = '0.2.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 
@@ -105,6 +106,9 @@ async function handle(deps: Deps, streams: Set<SseStream>, request: IncomingMess
     return json(response, 200, { items: items.filter(item => item.origin !== 'subagent').map(item => projectSummary(item, archived)), serverTime })
   }
 
+  if (route === 'GET /v1/models') return json(response, 200, await modelChoices(ctx))
+  if (route === 'GET /v1/permissions') return json(response, 200, permissionChoices(ctx))
+
   if (route === 'GET /v1/workspaces') {
     const items = ctx.workspaceRegistry.list().map(({ id, title, path }) => ({ workspaceId: id, title, path }))
     return json(response, 200, { items })
@@ -148,12 +152,26 @@ async function handle(deps: Deps, streams: Set<SseStream>, request: IncomingMess
     return json(response, 200, { approvalId, outcome })
   }
 
-  const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream)$/.exec(url.pathname)
+  const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream|settings|model|permission)$/.exec(url.pathname)
   if (match) {
     let sessionId: string
     try { sessionId = decodeURIComponent(match[1]!) } catch { invalid('The Session ID is not valid.') }
     if (!/^[A-Za-z0-9._:-]{1,200}$/.test(sessionId)) invalid('The Session ID is not valid.')
     const address = { kind: 'session', sessionId }
+
+    if (request.method === 'GET' && match[2] === 'settings') {
+      return json(response, 200, await sessionSettings(ctx, sessionId, signal))
+    }
+
+    if (request.method === 'POST' && (match[2] === 'model' || match[2] === 'permission')) {
+      const body = await readJson(request, config.maxRequestBodyBytes)
+      if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+        throw new ApiError(409, 'session-archived', 'Restore this Session on the desktop first.')
+      }
+      return json(response, 200, match[2] === 'model'
+        ? await selectModel(ctx, sessionId, body)
+        : await setPermission(ctx, sessionId, body.preset, signal))
+    }
 
     if (request.method === 'GET' && match[2] === 'history') {
       const beforeSeq = integer(url.searchParams, 'beforeSeq')

@@ -8,7 +8,7 @@ import { Hub } from './hub.ts'
 import { buildServer } from './server.ts'
 
 export const name = 'dsh-android-companion'
-export const inject = ['sessionController', 'workspaceRegistry']
+export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands']
 
 /** A random identity, so the app can tell when a URL reaches a different Host. */
 async function loadHostId(directory: string): Promise<string> {

@@ -23,7 +23,24 @@ export interface SessionSummary {
   projections?: { values?: { title?: string | null } }
 }
 
+export interface ModelSelection { provider: string; model: string; reasoningEffort?: string }
+
+export interface ModelCatalog {
+  default: ModelSelection
+  groups: readonly {
+    id: string
+    name: string
+    models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[] } }[]
+  }[]
+}
+
 export interface SessionController {
+  modelCatalog(): Promise<ModelCatalog>
+  selectModel(request: ModelSelection & { sessionId: string }): Promise<{ selected: ModelSelection }>
+  projections(request: { sessionId: string }, signal: AbortSignal): Promise<{
+    values: { modelSelection?: { next: ModelSelection | null }; permissions?: { currentValue: string } }
+  } | null>
+  resolveAgent(sessionId: string): Promise<{ agent: Agent } | { error: unknown }>
   list(request: object, signal: AbortSignal): Promise<{ items: SessionSummary[] }>
   events(request: object, signal: AbortSignal): Promise<{ records: { event: WireEvent }[]; hasMore: boolean; cursor: number }>
   follow(request: object, signal: AbortSignal): AsyncIterable<FollowFrame>
@@ -45,6 +62,10 @@ export interface HostContext {
   workspaceRegistry: {
     archivedSessionIds: readonly string[]
     list(): readonly { id: string; path: string; title: string }[]
+  }
+  permissionPresets: { catalog(): { options: readonly { value: string; name: string; description?: string }[] } }
+  commands: {
+    execute(agent: Agent, line: string, attachments: readonly never[], signal: AbortSignal): Promise<{ result: { kind: string } } | undefined>
   }
   logger?: { info(message: string): void; warn(message: string): void }
   on(name: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): unknown

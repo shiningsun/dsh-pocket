@@ -23,6 +23,7 @@ const event = (type: string, seq: number, data: any, surfaceOp?: unknown) => ({ 
 const userEvent = event('user/message', 1, { id: 'm1', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }, 'append')
 
 const creations: any[] = []
+const commands: string[] = []
 
 const ctx = {
   workspaceRegistry: { archivedSessionIds: ['old'], list: () => [{ id: 'w1', title: 'Work', path: '/work', sessionIds: ['a'] }] },
@@ -39,6 +40,18 @@ const ctx = {
       await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
       followAborted = true
     },
+    modelCatalog: async () => ({
+      default: { provider: 'p', model: 'm1' },
+      groups: [{ id: 'p', name: 'P', models: [{ id: 'm1', name: 'M1' }] }],
+      failures: [{ id: 'x', name: 'X', message: 'http://secret' }],
+    }),
+    selectModel: async (request: any) => {
+      if (request.model === 'nope') throw Object.assign(new Error('x'), { code: 'session/model-unavailable' })
+      return { selected: { provider: request.provider, model: request.model } }
+    },
+    projections: async ({ sessionId }: any) => sessionId === 'missing' ? null
+      : { values: { modelSelection: { next: null }, permissions: { currentValue: 'read-only' } } },
+    resolveAgent: async (id: string) => ({ agent: { id, session: { id } } }),
     create: async (request: any) => {
       if (request.workspaceId === 'gone') throw Object.assign(new Error('x'), { code: 'workspace/not-found' })
       creations.push(request)
@@ -46,6 +59,8 @@ const ctx = {
     },
     prompt: async (request: any) => { prompts.push(request); return { accepted: true as const } },
   },
+  permissionPresets: { catalog: () => ({ options: [{ value: 'read-only', name: 'Read Only' }, { value: 'workspace-write', name: 'Workspace Write' }] }) },
+  commands: { execute: async (_agent: unknown, line: string) => { commands.push(line); return { result: { kind: 'success' } } } },
   on(name: string, listener: Function, options?: { prepend?: boolean }) {
     const list = listeners.get(name) ?? []
     if (options?.prepend) list.unshift(listener)
@@ -208,4 +223,19 @@ test('creates a Session in a known workspace only', async () => {
   assert.deepEqual(creations.at(-1), { sessionId: `session-${requestId}`, workspaceId: 'w1' })
   assert.equal((await call('/v1/sessions', { method: 'POST', body: { requestId, workspaceId: 'gone' } })).status, 404)
   assert.equal((await call('/v1/sessions', { method: 'POST', body: {} })).status, 400)
+})
+
+test('reads and changes the model and permission of a Session', async () => {
+  const models = await call('/v1/models')
+  assert.equal(models.body.groups[0].models[0].model, 'm1')
+  assert.ok(!JSON.stringify(models.body).includes('secret'))
+  assert.deepEqual((await call('/v1/sessions/a/settings')).body, { model: { provider: 'p', model: 'm1' }, permission: 'read-only' })
+  assert.equal((await call('/v1/sessions/missing/settings')).status, 404)
+  const post = (path: string, body: unknown) => call(path, { method: 'POST', body })
+  assert.equal((await post('/v1/sessions/a/model', { provider: 'p', model: 'm1' })).status, 200)
+  assert.equal((await post('/v1/sessions/a/model', { provider: 'p', model: 'nope' })).body.error.code, 'model-unavailable')
+  assert.equal((await post('/v1/sessions/a/permission', { preset: 'workspace-write' })).status, 200)
+  assert.equal((await post('/v1/sessions/a/permission', { preset: 'x\n/other' })).status, 400)
+  assert.equal((await post('/v1/sessions/old/permission', { preset: 'read-only' })).status, 409)
+  assert.deepEqual(commands, ['/permission workspace-write'])
 })

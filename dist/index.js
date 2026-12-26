@@ -6,7 +6,7 @@ import { resolveConfig } from './config.js';
 import { Hub } from './hub.js';
 import { buildServer } from './server.js';
 export const name = 'dsh-android-companion';
-export const inject = ['sessionController', 'workspaceRegistry'];
+export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands'];
 /** A random identity, so the app can tell when a URL reaches a different Host. */
 async function loadHostId(directory) {
     const file = join(directory, 'host.json');

@@ -11,6 +11,7 @@ export class ApiError extends Error {
 }
 const remote = {
     'workspace/not-found': [404, 'workspace-not-found', 'That workspace is no longer available.'],
+    'session/model-unavailable': [409, 'model-unavailable', 'That model is not available.'],
     'session/not-found': [404, 'session-not-found', 'The requested Session is not available.'],
     'session/invalid-time-zone': [400, 'invalid-time-zone', 'The time zone is not valid.'],
     'gateway/bad-request': [400, 'validation-failed', 'DSH rejected the request.'],
