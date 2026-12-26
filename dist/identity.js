@@ -10,17 +10,18 @@ export function decodeHeader(value) {
         return Buffer.from(bytes, 'latin1').toString('utf8');
     });
 }
-/** The `Host` header Serve forwards for the configured address, or '' while no address is set. */
-function publishedHost(config) {
+/** The configured address and port. The name is '' while no address is set. */
+export function publishedAddress(config) {
     const address = config.publicHost.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const [, name = '', written] = /^(.*?)(?::(\d+))?$/.exec(address);
-    return name === '' ? '' : `${name}:${config.publicPort ?? written ?? 8443}`;
+    return { name, port: Number(config.publicPort ?? written ?? 8443) };
 }
 /** Reject anything that is not a native request addressed to the published host. */
 export function checkOrigin(headers, config) {
     // A browser-style Host header leaves out the HTTPS default port.
     const sent = (headers.host ?? '').toLowerCase();
-    const expected = publishedHost(config);
+    const { name, port } = publishedAddress(config);
+    const expected = name === '' ? '' : `${name}:${port}`;
     if (expected === '' || headers.origin !== undefined || (/:\d+$/.test(sent) ? sent : `${sent}:443`) !== expected) {
         throw new ApiError(403, 'operation-forbidden', 'This request is not permitted.');
     }

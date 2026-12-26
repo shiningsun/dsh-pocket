@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { resolveConfig } from '../src/config.ts'
 import { checkLogin, checkOrigin } from '../src/identity.ts'
+import { isTailscaleIp } from '../src/tailnet.ts'
 import { redact } from '../src/errors.ts'
 import { decodeHeader } from '../src/identity.ts'
 import { start } from '../src/index.ts'
@@ -333,5 +335,37 @@ test('matches the Serve port from its own setting, the address, or 8443', () => 
   assert.ok(allows({ publicHost: 'pc.ts.net', publicPort: 443 }, 'pc.ts.net'))
   assert.ok(!allows({ publicHost: 'pc.ts.net', publicPort: 443 }, 'pc.ts.net:8443'))
   assert.ok(!allows({ publicHost: '' }, ''))
+})
+
+test('listens on a Tailscale IP, believing Tailscale and not the caller about who it is', async () => {
+  const taken = createServer()
+  await new Promise<void>(resolve => taken.listen(0, '127.0.0.1', resolve))
+  const free = (taken.address() as AddressInfo).port
+  await new Promise(resolve => taken.close(resolve))
+  const address = { value: '127.0.0.1', get() { return this.value } }
+  let owner: string | undefined = LOGIN
+  await start(ctx, { allowedLogin: LOGIN, publicHost: address, publicPort: free, port: 0, stateDir }, {
+    isTailscaleIp: host => host === '127.0.0.1',
+    whois: async () => owner,
+    pollMs: 20,
+  })
+  const me = async (claimed: string) => {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const response = await fetch(`http://127.0.0.1:${free}/v1/me`, { headers: { 'tailscale-user-login': claimed } })
+    return response.status
+  }
+  assert.equal(await me('someone-else@example.com'), 200)
+  owner = 'someone-else@example.com'
+  assert.equal(await me(LOGIN), 403)
+  owner = undefined
+  assert.equal(await me(LOGIN), 401)
+  // A name instead of an IP closes the listener again.
+  address.value = 'pc.ts.net'
+  await assert.rejects(() => me(LOGIN))
+})
+
+test('only the Tailscale range counts as a Tailscale IP', () => {
+  assert.ok(isTailscaleIp('100.64.0.1') && isTailscaleIp('100.127.255.254'))
+  for (const other of ['100.63.0.1', '100.128.0.1', '192.168.1.5', '127.0.0.1', '0.0.0.0', '100.64.0.256', 'pc.ts.net']) assert.ok(!isTailscaleIp(other), other)
 })
 

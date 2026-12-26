@@ -14,6 +14,11 @@ window.__ModuleLoader__.load({
       return { name, port: port === undefined ? undefined : Number(port) }
     }
 
+    const isTailscaleIp = (name) => {
+      const parts = name.split('.').map(Number)
+      return /^\d{1,3}(\.\d{1,3}){3}$/.test(name) && parts.every(part => part <= 255) && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127
+    }
+
     const FIELDS = [
       {
         key: 'allowedLogin', label: 'Allowed Tailscale login',
@@ -22,12 +27,17 @@ window.__ModuleLoader__.load({
       },
       {
         key: 'publicHost', label: 'Tailscale Serve address',
-        help: 'This computer\'s Tailscale name, from "tailscale serve status", such as desktop.tailnet.ts.net.',
-        show: value => splitAddress(value).name, read: text => splitAddress(text).name,
+        help: 'This computer\'s Tailscale name (desktop.tailnet.ts.net) or its Tailscale IP (100.x.y.z).',
+        show: value => splitAddress(value).name,
+        read: text => {
+          const { name } = splitAddress(text)
+          if (/^[\d.]+$/.test(name) && !isTailscaleIp(name)) throw new Error('Use this computer\'s Tailscale IP, which starts with 100.')
+          return name
+        },
       },
       {
         key: 'publicPort', label: 'Port',
-        help: 'The HTTPS port Tailscale Serve listens on: the number after --https= in the serve command.',
+        help: 'With a name: the number after --https= in the serve command. With an IP: the port this plugin listens on.',
         show: (value, all) => String(value ?? splitAddress(all.publicHost).port ?? 8443),
         read: text => {
           const port = Number(text)
@@ -103,9 +113,13 @@ window.__ModuleLoader__.load({
         setSaving(false)
       }
       const incomplete = !value.allowedLogin || !value.publicHost
+      const address = splitAddress(shown(FIELDS[1])).name
+      const port = shown(FIELDS[2])
       return h('form', { onSubmit: save, style: { display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 520 } },
         h('h3', { style: { ...text, fontSize: 14, margin: 0 } }, 'Phone access'),
         incomplete && h('p', { style: { ...muted, color: 'var(--dsw-alias-state-warn-primary)' } }, 'The phone cannot connect until the login and the address are both set.'),
+        isTailscaleIp(address) && h('p', { style: { ...muted, color: 'var(--dsw-alias-state-warn-primary)' } },
+          'With an IP, the phone connects straight to this computer without Serve. Serve must not be using this port: run "tailscale serve --https=' + port + ' off". In the app, enter ' + address + ':' + port + '.'),
         ...FIELDS.map(field => h('label', { key: field.key, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
           h('span', { style: { ...text, fontWeight: 500 } }, field.label),
           h('input', {

@@ -4,7 +4,7 @@ import type { Config } from './config.ts'
 import type { FollowFrame, HostContext } from './dsh.ts'
 import { ApiError, redact, toApiError } from './errors.ts'
 import type { Hub } from './hub.ts'
-import { checkLogin, checkOrigin } from './identity.ts'
+import { checkLogin, checkOrigin, publishedAddress } from './identity.ts'
 import { projectEvent, projectRecords, projectSummary } from './projection.ts'
 import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.ts'
 import { speechStatus, transcribe } from './speech.ts'
@@ -12,7 +12,7 @@ import { SseStream } from './sse.ts'
 import { upload } from './uploads.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.7.0'
+const PLUGIN_VERSION = '0.8.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 
@@ -24,24 +24,92 @@ export interface Deps {
   lifetime: AbortSignal
 }
 
-export function buildServer(deps: Deps): { server: Server; close(): Promise<void> } {
+export interface Tailnet {
+  isTailscaleIp(address: string): boolean
+  /** The Tailscale login of the device at an address. */
+  whois(address: string): Promise<string | undefined>
+  pollMs: number
+}
+
+export function buildServer(deps: Deps, tailnet: Tailnet): { server: Server; close(): Promise<void> } {
   const streams = new Set<SseStream>()
-  const server = createServer((request, response) => {
+  const answer = (request: IncomingMessage, response: ServerResponse) => {
     void handle(deps, streams, request, response).catch((error: unknown) => {
       const api = toApiError(error)
       if (api.status === 500) deps.ctx.logger?.warn(`android companion: request failed: ${redact(String(error))}`)
       if (response.headersSent) return void response.destroy()
       json(response, api.status, { error: { code: api.code, message: api.message, retryable: api.retryable, requestId: randomUUID() } })
     })
-  })
-  // Node's five-minute default would cut off a large upload on a slow link.
-  server.requestTimeout = 30 * 60_000
-  const close = async () => {
-    for (const stream of streams) stream.close()
+  }
+  const listener = (onRequest: typeof answer) => {
+    const server = createServer(onRequest)
+    // Node's five-minute default would cut off a large upload on a slow link.
+    server.requestTimeout = 30 * 60_000
+    return server
+  }
+  const shut = async (server: Server) => {
     if (!server.listening) return
     const closed = new Promise<void>(resolve => server.close(() => resolve()))
     server.closeAllConnections()
     await closed
+  }
+  const server = listener(answer)
+
+  // Serve only forwards requests made to the desktop's name. When the address is a Tailscale IP,
+  // listen there too. Nothing vouches for the caller's headers, so identity is replaced with what
+  // Tailscale says about the source address.
+  const direct = () => listener((request, response) => {
+    const from = (request.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+    delete request.headers['tailscale-user-login']
+    void (tailnet.isTailscaleIp(from) ? tailnet.whois(from) : Promise.resolve(undefined))
+      .catch(() => undefined)
+      .then((login) => {
+        if (login !== undefined) request.headers['tailscale-user-login'] = login
+        answer(request, response)
+      })
+  })
+  let open: { address: string; server: Server } | undefined
+  let failed = ''
+  let working = false
+  // The settings can change at any time, and Tailscale may start after DSH does.
+  const follow = async () => {
+    if (working) return
+    working = true
+    try {
+      const { name, port } = publishedAddress(deps.config)
+      const address = tailnet.isTailscaleIp(name) ? `${name}:${port}` : ''
+      if (open !== undefined && open.address !== address) {
+        for (const stream of streams) stream.close()
+        await shut(open.server)
+        open = undefined
+      }
+      if (open === undefined && address !== '' && !deps.lifetime.aborted) {
+        const next = direct()
+        try {
+          await new Promise<void>((resolve, reject) => {
+            next.once('error', reject)
+            next.listen(port, name, resolve)
+          })
+          open = { address, server: next }
+          failed = ''
+          deps.ctx.logger?.info(`android companion also listening on http://${address}`)
+        } catch (error) {
+          if (failed !== address) deps.ctx.logger?.warn(`android companion: cannot listen on ${address}: ${redact(String(error))}`)
+          failed = address
+        }
+      }
+    } finally {
+      working = false
+    }
+  }
+  const timer = setInterval(() => void follow(), tailnet.pollMs)
+  void follow()
+
+  const close = async () => {
+    clearInterval(timer)
+    for (const stream of streams) stream.close()
+    if (open !== undefined) await shut(open.server)
+    await shut(server)
   }
   return { server, close }
 }

@@ -6,7 +6,8 @@ import z from '@deepseek-ai/schemastery'
 import { resolveConfig, type ConfigInput } from './config.ts'
 import type { HostContext } from './dsh.ts'
 import { Hub } from './hub.ts'
-import { buildServer } from './server.ts'
+import { buildServer, type Tailnet } from './server.ts'
+import { cachedWhois, isTailscaleIp } from './tailnet.ts'
 
 export const name = 'dsh-android-companion'
 /** The volatile fields are the ones the settings page edits; they change without a restart. */
@@ -36,13 +37,16 @@ export async function apply(ctx: HostContext, input: ConfigInput): Promise<void>
   await start(ctx, input)
 }
 
-export async function start(ctx: HostContext, input: ConfigInput) {
+export async function start(ctx: HostContext, input: ConfigInput, tailnet: Partial<Tailnet> = {}) {
   const config = resolveConfig(input)
   const directory = config.stateDir ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'android-companion')
   const hostId = await loadHostId(directory)
   const lifetime = new AbortController()
   const hub = new Hub()
-  const { server, close } = buildServer({ ctx, config, hub, hostId, lifetime: lifetime.signal })
+  const { server, close } = buildServer(
+    { ctx, config, hub, hostId, lifetime: lifetime.signal },
+    { isTailscaleIp, whois: cachedWhois(), pollMs: 2000, ...tailnet },
+  )
 
   ctx.effect(() => async () => {
     lifetime.abort()
