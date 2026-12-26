@@ -36,6 +36,12 @@ export interface ModelCatalog {
 
 export interface UploadRequest { sessionId: string; data: AsyncIterable<Uint8Array>; signal?: AbortSignal; name?: string }
 
+export interface SpeechToText {
+  snapshot(): { providers: readonly { id: string; preparation: { phase: string } }[]; selection: { providerId: string } }
+  resolve(request: { audio: Uint8Array }): object
+  transcribe(spec: object, signal: AbortSignal): Promise<{ text: string }>
+}
+
 export interface SessionController {
   modelCatalog(): Promise<ModelCatalog>
   selectModel(request: ModelSelection & { sessionId: string }): Promise<{ selected: ModelSelection }>
@@ -73,6 +79,7 @@ export interface HostContext {
     uploadStream(request: UploadRequest): Promise<{ receiptId: string }>
     uploadImageStream(request: UploadRequest & { mediaType: string }): Promise<{ receiptId: string }>
   }
+  get(name: 'speechToText'): SpeechToText | undefined
   logger?: { info(message: string): void; warn(message: string): void }
   on(name: string, listener: (...args: any[]) => any, options?: { prepend?: boolean }): unknown
   effect(callback: () => () => unknown): unknown

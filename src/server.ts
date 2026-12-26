@@ -7,11 +7,12 @@ import type { Hub } from './hub.ts'
 import { checkLogin, checkOrigin } from './identity.ts'
 import { projectEvent, projectRecords, projectSummary } from './projection.ts'
 import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.ts'
+import { speechStatus, transcribe } from './speech.ts'
 import { SseStream } from './sse.ts'
 import { upload } from './uploads.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.3.0'
+const PLUGIN_VERSION = '0.4.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 
@@ -108,6 +109,9 @@ async function handle(deps: Deps, streams: Set<SseStream>, request: IncomingMess
     const archived = ctx.workspaceRegistry.archivedSessionIds
     return json(response, 200, { items: items.filter(item => item.origin !== 'subagent').map(item => projectSummary(item, archived)), serverTime })
   }
+
+  if (route === 'GET /v1/speech') return json(response, 200, speechStatus(ctx))
+  if (route === 'POST /v1/transcriptions') return json(response, 200, await transcribe(ctx, request, signal))
 
   if (route === 'GET /v1/models') return json(response, 200, await modelChoices(ctx))
   if (route === 'GET /v1/permissions') return json(response, 200, permissionChoices(ctx))

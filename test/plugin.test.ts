@@ -24,6 +24,7 @@ const userEvent = event('user/message', 1, { id: 'm1', content: [{ type: 'text',
 
 const creations: any[] = []
 const commands: string[] = []
+const speech = { enabled: true }
 const uploads: { kind: string; name?: string; bytes: number }[] = []
 async function stored(request: any, kind: string) {
   let bytes = 0
@@ -67,6 +68,11 @@ const ctx = {
     prompt: async (request: any) => { prompts.push(request); return { accepted: true as const } },
   },
   permissionPresets: { catalog: () => ({ options: [{ value: 'read-only', name: 'Read Only' }, { value: 'workspace-write', name: 'Workspace Write' }] }) },
+  get: (name: string) => name === 'speechToText' && speech.enabled ? {
+    snapshot: () => ({ selection: { providerId: 'local' }, providers: [{ id: 'local', preparation: { phase: 'standby' } }] }),
+    resolve: (request: any) => request,
+    transcribe: async (spec: any) => ({ text: `heard ${spec.audio.length} bytes` }),
+  } : undefined,
   fileUploads: {
     uploadStream: async (request: any) => stored(request, 'file'),
     uploadImageStream: async (request: any) => stored(request, request.mediaType),
@@ -272,5 +278,27 @@ test('streams attachments and sends them with a prompt', async () => {
   const sent = await call('/v1/sessions/a/prompts', { method: 'POST', body: { requestId: randomUUID(), text: '', attachments: [file.body.receiptId] } })
   assert.equal(sent.status, 202)
   assert.deepEqual(prompts.at(-1).content, [{ type: 'file', receiptId: file.body.receiptId }])
+})
+
+test('transcribes a recording with the desktop recognizer when it is enabled', async () => {
+  const send = (body: Buffer) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const request = httpRequest({ port, method: 'POST', path: '/v1/transcriptions', headers: { ...identity, 'content-type': 'audio/wav' } }, (response) => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode!, body: JSON.parse(text) }))
+    })
+    request.on('error', reject)
+    request.end(body)
+  })
+  const wav = Buffer.alloc(100)
+  wav.write('RIFF', 0)
+  wav.write('WAVE', 8)
+  assert.equal((await call('/v1/speech')).body.available, true)
+  assert.deepEqual((await send(wav)).body, { text: 'heard 100 bytes' })
+  assert.equal((await send(Buffer.alloc(100))).status, 400)
+  assert.equal((await send(Buffer.alloc(120 * 32_000 + 45))).status, 413)
+  speech.enabled = false
+  assert.equal((await call('/v1/speech')).body.available, false)
+  assert.equal((await send(wav)).body.error.code, 'speech-unavailable')
 })
 

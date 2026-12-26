@@ -4,10 +4,11 @@ import { ApiError, redact, toApiError } from './errors.js';
 import { checkLogin, checkOrigin } from './identity.js';
 import { projectEvent, projectRecords, projectSummary } from './projection.js';
 import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.js';
+import { speechStatus, transcribe } from './speech.js';
 import { SseStream } from './sse.js';
 import { upload } from './uploads.js';
 export const API_VERSION = 1;
-const PLUGIN_VERSION = '0.3.0';
+const PLUGIN_VERSION = '0.4.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 30;
 export function buildServer(deps) {
@@ -95,6 +96,10 @@ async function handle(deps, streams, request, response) {
         const archived = ctx.workspaceRegistry.archivedSessionIds;
         return json(response, 200, { items: items.filter(item => item.origin !== 'subagent').map(item => projectSummary(item, archived)), serverTime });
     }
+    if (route === 'GET /v1/speech')
+        return json(response, 200, speechStatus(ctx));
+    if (route === 'POST /v1/transcriptions')
+        return json(response, 200, await transcribe(ctx, request, signal));
     if (route === 'GET /v1/models')
         return json(response, 200, await modelChoices(ctx));
     if (route === 'GET /v1/permissions')
