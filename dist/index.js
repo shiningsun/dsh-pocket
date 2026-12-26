@@ -2,10 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import z from '@deepseek-ai/schemastery';
 import { resolveConfig } from './config.js';
 import { Hub } from './hub.js';
 import { buildServer } from './server.js';
 export const name = 'dsh-android-companion';
+/** The volatile fields are the ones the settings page edits; they change without a restart. */
+export const Config = z.object({
+    allowedLogin: z.string().default('').volatile(),
+    publicHost: z.string().default('').volatile(),
+    maxUploadBytes: z.number().step(1).min(1_048_576).max(209_715_200).default(209_715_200).volatile(),
+});
 export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands', 'fileUploads'];
 /** A random identity, so the app can tell when a URL reaches a different Host. */
 async function loadHostId(directory) {

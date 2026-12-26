@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { resolveConfig } from '../src/config.ts'
+import { checkLogin, checkOrigin } from '../src/identity.ts'
 import { redact } from '../src/errors.ts'
 import { decodeHeader } from '../src/identity.ts'
 import { start } from '../src/index.ts'
@@ -139,7 +140,7 @@ function stream(path: string) {
 }
 
 test('config requires a login and a published host', () => {
-  assert.throws(() => resolveConfig({}), /allowedLogin/)
+  assert.equal(resolveConfig({}).allowedLogin, '')
   assert.throws(() => resolveConfig({ allowedLogin: LOGIN, publicHost: HOST, host: '0.0.0.0' }), /127/)
 })
 
@@ -302,3 +303,17 @@ test('transcribes a recording with the desktop recognizer when it is enabled', a
   assert.equal((await send(wav)).body.error.code, 'speech-unavailable')
 })
 
+test('refuses everyone while blank, and follows settings changed while running', () => {
+  const login = { value: undefined as string | undefined, get() { return this.value } }
+  const host = { value: undefined as string | undefined, get() { return this.value } }
+  const config = resolveConfig({ allowedLogin: login, publicHost: host })
+  const headers = { host: HOST, 'tailscale-user-login': LOGIN }
+  assert.throws(() => checkOrigin({ ...headers, host: '' }, config))
+  assert.throws(() => checkLogin(headers, config))
+  host.value = `https://${HOST}/`
+  login.value = LOGIN
+  checkOrigin(headers, config)
+  assert.equal(checkLogin(headers, config), LOGIN)
+  login.value = 'someone-else@example.com'
+  assert.throws(() => checkLogin(headers, config))
+})

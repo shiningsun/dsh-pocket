@@ -12,7 +12,7 @@ import { SseStream } from './sse.ts'
 import { upload } from './uploads.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.5.0'
+const PLUGIN_VERSION = '0.6.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 
@@ -136,7 +136,16 @@ async function handle(deps: Deps, streams: Set<SseStream>, request: IncomingMess
 
   const open = () => {
     if (streams.size >= config.maxSseClients) throw new ApiError(429, 'rate-limited', 'Too many open streams.', true)
-    const stream = new SseStream(response, config)
+    // Checked again on every heartbeat: changing who is allowed ends streams already open.
+    const stream = new SseStream(response, config, () => {
+      try {
+        checkOrigin(request.headers, config)
+        checkLogin(request.headers, config)
+        return true
+      } catch {
+        return false
+      }
+    })
     streams.add(stream)
     stream.signal.addEventListener('abort', () => streams.delete(stream), { once: true })
     return stream

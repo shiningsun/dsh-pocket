@@ -25,11 +25,25 @@ const defaults = {
   maxUploadBytes: 209_715_200,
 }
 
-export function resolveConfig(input: Partial<Config> = {}): Config {
-  const config = { ...defaults, ...input } as Config
+/** A setting DSH can change while the plugin runs. */
+export interface Live<T> { get(): T | undefined }
+export type ConfigInput = { [K in keyof Config]?: Config[K] | Live<Config[K]> }
+
+/** Live settings stay live: each read of the result sees the current value. */
+export function resolveConfig(input: ConfigInput = {}): Config {
+  const config = { allowedLogin: '', publicHost: '', ...defaults } as Config
+  for (const [key, value] of Object.entries(input) as [keyof Config, unknown][]) {
+    if (value === undefined) continue
+    const live = typeof (value as Live<unknown> | null)?.get === 'function' ? value as Live<unknown> : undefined
+    const fallback = config[key]
+    Object.defineProperty(config, key, live
+      ? { enumerable: true, get: () => live.get() ?? fallback }
+      : { enumerable: true, writable: true, value })
+  }
   const fail = (message: string): never => { throw new Error(`android companion config: ${message}`) }
+  // Blank is allowed, so the settings page can appear: every request is refused until both are set.
   for (const key of ['allowedLogin', 'publicHost'] as const) {
-    if (typeof config[key] !== 'string' || config[key].trim() === '') fail(`${key} is required`)
+    if (typeof config[key] !== 'string') fail(`${key} must be text`)
   }
   if (config.host !== '127.0.0.1') fail('host must be 127.0.0.1')
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65_535) fail('port is out of range')

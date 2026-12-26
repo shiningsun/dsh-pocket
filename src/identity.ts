@@ -15,8 +15,8 @@ export function decodeHeader(value: string): string {
 
 /** Reject anything that is not a native request addressed to the published host. */
 export function checkOrigin(headers: IncomingHttpHeaders, config: Config): void {
-  const strip = (host: string) => host.toLowerCase().replace(/:443$/, '')
-  if (headers.origin !== undefined || strip(headers.host ?? '') !== strip(config.publicHost)) {
+  const strip = (host: string) => host.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '').replace(/:443$/, '')
+  if (strip(config.publicHost) === '' || headers.origin !== undefined || strip(headers.host ?? '') !== strip(config.publicHost)) {
     throw new ApiError(403, 'operation-forbidden', 'This request is not permitted.')
   }
 }
@@ -27,7 +27,7 @@ export function checkLogin(headers: IncomingHttpHeaders, config: Config): string
     throw new ApiError(401, 'identity-missing', 'No Tailscale user identity was supplied.')
   }
   const login = decodeHeader(raw)
-  if (login.toLowerCase() !== config.allowedLogin.toLowerCase()) {
+  if (login.toLowerCase() !== config.allowedLogin.trim().toLowerCase()) {
     throw new ApiError(403, 'account-not-allowed', 'This Tailscale account is not allowed.')
   }
   return login

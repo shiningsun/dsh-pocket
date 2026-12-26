@@ -4,12 +4,16 @@ export class SseStream {
     maxQueuedBytes;
     timer;
     abort = new AbortController();
-    constructor(response, config) {
+    constructor(response, config, allowed) {
         this.response = response;
         this.maxQueuedBytes = config.maxQueuedBytesPerClient;
         response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
         response.flushHeaders();
-        this.timer = setInterval(() => this.write(`: heartbeat ${new Date().toISOString()}\n\n`), config.sseHeartbeatMs);
+        this.timer = setInterval(() => {
+            if (!allowed())
+                return void response.destroy();
+            this.write(`: heartbeat ${new Date().toISOString()}\n\n`);
+        }, config.sseHeartbeatMs);
         response.on('close', () => this.close());
         response.on('error', () => this.close());
     }

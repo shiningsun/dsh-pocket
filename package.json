@@ -1,15 +1,18 @@
 {
   "name": "@local/dsh-android-companion",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./dist/index.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "dist",
+    "client",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -18,7 +21,17 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": ">=3.19.0 <4"
   },
   "scripts": {
     "build": "tsc",
@@ -26,6 +39,7 @@
     "test": "node --test test/*.test.ts"
   },
   "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
   }
