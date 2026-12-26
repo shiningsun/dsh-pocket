@@ -26,6 +26,9 @@ export function resolveConfig(input = {}) {
         if (typeof config[key] !== 'string')
             fail(`${key} must be text`);
     }
+    const { publicPort } = config;
+    if (publicPort !== undefined && !(Number.isInteger(publicPort) && publicPort > 0 && publicPort <= 65_535))
+        fail('publicPort is out of range');
     if (config.host !== '127.0.0.1')
         fail('host must be 127.0.0.1');
     if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65_535)

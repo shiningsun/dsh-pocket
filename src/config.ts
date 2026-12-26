@@ -2,6 +2,8 @@ export interface Config {
   allowedLogin: string
   /** `Host` header Serve forwards, such as `desktop.tailnet.ts.net:8443`. */
   publicHost: string
+  /** The Serve port. Unset, a port written in `publicHost` applies, then 8443. */
+  publicPort?: number
   host: string
   port: number
   maxRequestBodyBytes: number
@@ -45,6 +47,8 @@ export function resolveConfig(input: ConfigInput = {}): Config {
   for (const key of ['allowedLogin', 'publicHost'] as const) {
     if (typeof config[key] !== 'string') fail(`${key} must be text`)
   }
+  const { publicPort } = config
+  if (publicPort !== undefined && !(Number.isInteger(publicPort) && publicPort > 0 && publicPort <= 65_535)) fail('publicPort is out of range')
   if (config.host !== '127.0.0.1') fail('host must be 127.0.0.1')
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65_535) fail('port is out of range')
   for (const key of ['maxRequestBodyBytes', 'maxPromptChars', 'maxSseClients', 'maxQueuedBytesPerClient', 'sseHeartbeatMs', 'maxUploadBytes'] as const) {

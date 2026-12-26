@@ -13,6 +13,7 @@ export const name = 'dsh-android-companion'
 export const Config = z.object({
   allowedLogin: z.string().default('').volatile(),
   publicHost: z.string().default('').volatile(),
+  publicPort: z.number().step(1).min(1).max(65_535).volatile(),
   maxUploadBytes: z.number().step(1).min(1_048_576).max(209_715_200).default(209_715_200).volatile(),
 })
 

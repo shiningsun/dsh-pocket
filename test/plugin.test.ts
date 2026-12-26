@@ -317,3 +317,21 @@ test('refuses everyone while blank, and follows settings changed while running',
   login.value = 'someone-else@example.com'
   assert.throws(() => checkLogin(headers, config))
 })
+
+test('matches the Serve port from its own setting, the address, or 8443', () => {
+  const allows = (input: object, host: string) => {
+    try {
+      checkOrigin({ host }, resolveConfig(input))
+      return true
+    } catch {
+      return false
+    }
+  }
+  assert.ok(allows({ publicHost: 'pc.ts.net' }, 'pc.ts.net:8443'))
+  assert.ok(allows({ publicHost: 'pc.ts.net:9000' }, 'pc.ts.net:9000'))
+  assert.ok(allows({ publicHost: 'pc.ts.net:9000', publicPort: 10000 }, 'pc.ts.net:10000'))
+  assert.ok(allows({ publicHost: 'pc.ts.net', publicPort: 443 }, 'pc.ts.net'))
+  assert.ok(!allows({ publicHost: 'pc.ts.net', publicPort: 443 }, 'pc.ts.net:8443'))
+  assert.ok(!allows({ publicHost: '' }, ''))
+})
+

@@ -8,6 +8,12 @@ window.__ModuleLoader__.load({
     const ENTRY = 'dsh-android-companion'
     const MB = 1024 * 1024
 
+    // An address may be pasted with its scheme and port.
+    const splitAddress = (text) => {
+      const [, name, port] = /^(.*?)(?::(\d+))?$/.exec((text ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''))
+      return { name, port: port === undefined ? undefined : Number(port) }
+    }
+
     const FIELDS = [
       {
         key: 'allowedLogin', label: 'Allowed Tailscale login',
@@ -16,8 +22,18 @@ window.__ModuleLoader__.load({
       },
       {
         key: 'publicHost', label: 'Tailscale Serve address',
-        help: 'The host and port from "tailscale serve status", such as desktop.tailnet.ts.net:8443. The phone app connects to https:// followed by this.',
-        show: value => value ?? '', read: text => text.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+        help: 'This computer\'s Tailscale name, from "tailscale serve status", such as desktop.tailnet.ts.net.',
+        show: value => splitAddress(value).name, read: text => splitAddress(text).name,
+      },
+      {
+        key: 'publicPort', label: 'Port',
+        help: 'The HTTPS port Tailscale Serve listens on: the number after --https= in the serve command.',
+        show: (value, all) => String(value ?? splitAddress(all.publicHost).port ?? 8443),
+        read: text => {
+          const port = Number(text)
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('The port must be a whole number from 1 to 65535.')
+          return port
+        },
       },
       {
         key: 'maxUploadBytes', label: 'Largest upload (MB)',
@@ -57,7 +73,7 @@ window.__ModuleLoader__.load({
         return h('p', { style: muted }, state.status === 'loading' ? 'Loading settings…' : 'Settings are unavailable. Check that the plugin is switched on.')
       }
       const value = state.value ?? {}
-      const shown = field => draft?.values[field.key] ?? field.show(value[field.key])
+      const shown = field => draft?.values[field.key] ?? field.show(value[field.key], value)
       const edit = (field, next) => {
         setMessage('')
         setDraft(current => ({ revision: current?.revision ?? state.revision, values: { ...current?.values, [field.key]: next } }))
@@ -66,8 +82,15 @@ window.__ModuleLoader__.load({
         event.preventDefault()
         setSaving(true)
         try {
-          const ops = FIELDS.filter(field => draft.values[field.key] !== undefined)
-            .map(field => ({ op: 'set', path: [field.key], value: field.read(draft.values[field.key]) }))
+          const changed = { ...draft.values }
+          // The address and port are stored apart, so saving either writes both.
+          if (changed.publicHost !== undefined || changed.publicPort !== undefined) {
+            const typed = changed.publicHost === undefined ? undefined : splitAddress(changed.publicHost).port
+            changed.publicHost ??= splitAddress(value.publicHost).name
+            changed.publicPort ??= String(typed ?? value.publicPort ?? splitAddress(value.publicHost).port ?? 8443)
+          }
+          const ops = FIELDS.filter(field => changed[field.key] !== undefined)
+            .map(field => ({ op: 'set', path: [field.key], value: field.read(changed[field.key]) }))
           if (await form.mutate(ops, draft.revision)) {
             setDraft(null)
             setMessage('Saved. It applies now.')
@@ -87,7 +110,7 @@ window.__ModuleLoader__.load({
           h('span', { style: { ...text, fontWeight: 500 } }, field.label),
           h('input', {
             style: input, value: shown(field), spellCheck: false, autoComplete: 'off', disabled: saving || !state.writable && state.writable !== undefined,
-            inputMode: field.key === 'maxUploadBytes' ? 'numeric' : 'text',
+            inputMode: field.key === 'maxUploadBytes' || field.key === 'publicPort' ? 'numeric' : 'text',
             onChange: event => edit(field, event.target.value),
           }),
           h('span', { style: muted }, field.help),
