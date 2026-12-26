@@ -5,12 +5,23 @@ const MAX_TEXT = 32_768
 const MAX_PREVIEW = 2_000
 
 export type Item = { seq: number; createdAt: string } & (
-  | { kind: 'user-message'; messageId: string; requestId?: string; text: string; truncated: boolean }
+  | { kind: 'user-message'; messageId: string; requestId?: string; text: string; truncated: boolean; attachments?: AttachmentInfo[] }
   | { kind: 'assistant-message'; messageId: string; text: string; truncated: boolean; state: 'complete' | 'interrupted' }
   | { kind: 'tool-call'; callId: string; toolName: string; detail: string; truncated: boolean }
   | { kind: 'tool-result'; callId: string; isError: boolean; errorText?: string }
   | { kind: 'status'; state: 'failed' | 'aborted'; errorMessage?: string }
 )
+
+export interface AttachmentInfo { type: 'image' | 'file'; name?: string }
+
+/** Names only: storage identities stay on the desktop. */
+function attachmentsOf(content: unknown): AttachmentInfo[] {
+  if (!Array.isArray(content)) return []
+  return content.filter(part => part?.type === 'image' || part?.type === 'file').map(part => ({
+    type: part.type,
+    ...(typeof part.attachment?.name === 'string' ? { name: part.attachment.name } : {}),
+  }))
+}
 
 export function cap(text: string, max: number): { text: string; truncated: boolean } {
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false }
@@ -30,8 +41,12 @@ export function projectEvent(event: WireEvent, redact: (message: string) => stri
     case 'user/message': {
       if (data?.source?.kind !== 'user') return undefined
       const text = textOf(data.content)
-      if (text === '') return undefined
-      return { ...base, kind: 'user-message', messageId: String(data.id), requestId: data.source.rpcId, ...cap(text, MAX_TEXT) }
+      const attachments = attachmentsOf(data.content)
+      if (text === '' && attachments.length === 0) return undefined
+      return {
+        ...base, kind: 'user-message', messageId: String(data.id), requestId: data.source.rpcId, ...cap(text, MAX_TEXT),
+        ...(attachments.length === 0 ? {} : { attachments }),
+      }
     }
     case 'assistant/message': {
       const text = textOf(data?.message?.content)

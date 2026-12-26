@@ -5,8 +5,9 @@ import { checkLogin, checkOrigin } from './identity.js';
 import { projectEvent, projectRecords, projectSummary } from './projection.js';
 import { modelChoices, permissionChoices, selectModel, sessionSettings, setPermission } from './settings.js';
 import { SseStream } from './sse.js';
+import { upload } from './uploads.js';
 export const API_VERSION = 1;
-const PLUGIN_VERSION = '0.2.0';
+const PLUGIN_VERSION = '0.3.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 30;
 export function buildServer(deps) {
@@ -21,6 +22,8 @@ export function buildServer(deps) {
             json(response, api.status, { error: { code: api.code, message: api.message, retryable: api.retryable, requestId: randomUUID() } });
         });
     });
+    // Node's five-minute default would cut off a large upload on a slow link.
+    server.requestTimeout = 30 * 60_000;
     const close = async () => {
         for (const stream of streams)
             stream.close();
@@ -138,7 +141,7 @@ async function handle(deps, streams, request, response) {
         const outcome = hub.decide(approvalId, body.decision === 'reject' ? 'rejected' : 'allowed-once');
         return json(response, 200, { approvalId, outcome });
     }
-    const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream|settings|model|permission)$/.exec(url.pathname);
+    const match = /^\/v1\/sessions\/([^/]+)\/(history|prompts|stream|settings|model|permission|uploads)$/.exec(url.pathname);
     if (match) {
         let sessionId;
         try {
@@ -162,6 +165,12 @@ async function handle(deps, streams, request, response) {
                 ? await selectModel(ctx, sessionId, body)
                 : await setPermission(ctx, sessionId, body.preset, signal));
         }
+        if (request.method === 'POST' && match[2] === 'uploads') {
+            if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
+                throw new ApiError(409, 'session-archived', 'Restore this Session on the desktop first.');
+            }
+            return json(response, 201, await upload(ctx, request, sessionId, url.searchParams, config.maxUploadBytes, signal));
+        }
         if (request.method === 'GET' && match[2] === 'history') {
             const beforeSeq = integer(url.searchParams, 'beforeSeq');
             const throughSeq = integer(url.searchParams, 'throughSeq');
@@ -175,10 +184,13 @@ async function handle(deps, streams, request, response) {
         }
         if (request.method === 'POST' && match[2] === 'prompts') {
             const body = await readJson(request, config.maxRequestBodyBytes);
-            const { requestId, text, mode = 'queue', clientTimeZone } = body;
+            const { requestId, text, mode = 'queue', clientTimeZone, attachments = [] } = body;
             if (typeof requestId !== 'string' || !UUID.test(requestId))
                 invalid('requestId must be a UUID.');
-            if (typeof text !== 'string' || text.trim() === '')
+            if (!Array.isArray(attachments) || attachments.length > 20 || !attachments.every(id => typeof id === 'string' && UUID.test(id))) {
+                invalid('attachments must be a list of up to 20 upload receipts.');
+            }
+            if (typeof text !== 'string' || (text.trim() === '' && attachments.length === 0))
                 invalid('text must not be empty.');
             if (text.length > config.maxPromptChars)
                 throw new ApiError(413, 'prompt-too-large', 'The prompt is too long.');
@@ -191,7 +203,11 @@ async function handle(deps, streams, request, response) {
                 throw new ApiError(409, 'session-archived', 'Restore this Session on the desktop first.');
             }
             await ctx.sessionController.prompt({
-                requestId, sessionId, mode, content: [{ type: 'text', text }],
+                requestId, sessionId, mode,
+                content: [
+                    ...(text.trim() === '' ? [] : [{ type: 'text', text }]),
+                    ...attachments.map(receiptId => ({ type: 'file', receiptId })),
+                ],
                 ...(clientTimeZone === undefined ? {} : { clientTimeZone }),
             }, signal);
             return json(response, 202, { accepted: true, requestId, sessionId });

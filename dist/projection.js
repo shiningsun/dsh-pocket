@@ -1,5 +1,14 @@
 const MAX_TEXT = 32_768;
 const MAX_PREVIEW = 2_000;
+/** Names only: storage identities stay on the desktop. */
+function attachmentsOf(content) {
+    if (!Array.isArray(content))
+        return [];
+    return content.filter(part => part?.type === 'image' || part?.type === 'file').map(part => ({
+        type: part.type,
+        ...(typeof part.attachment?.name === 'string' ? { name: part.attachment.name } : {}),
+    }));
+}
 export function cap(text, max) {
     return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
@@ -19,9 +28,13 @@ export function projectEvent(event, redact) {
             if (data?.source?.kind !== 'user')
                 return undefined;
             const text = textOf(data.content);
-            if (text === '')
+            const attachments = attachmentsOf(data.content);
+            if (text === '' && attachments.length === 0)
                 return undefined;
-            return { ...base, kind: 'user-message', messageId: String(data.id), requestId: data.source.rpcId, ...cap(text, MAX_TEXT) };
+            return {
+                ...base, kind: 'user-message', messageId: String(data.id), requestId: data.source.rpcId, ...cap(text, MAX_TEXT),
+                ...(attachments.length === 0 ? {} : { attachments }),
+            };
         }
         case 'assistant/message': {
             const text = textOf(data?.message?.content);

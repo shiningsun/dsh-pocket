@@ -9,6 +9,7 @@ export interface Config {
   maxSseClients: number
   maxQueuedBytesPerClient: number
   sseHeartbeatMs: number
+  maxUploadBytes: number
   /** Directory for the persistent Host identity. */
   stateDir?: string
 }
@@ -21,6 +22,7 @@ const defaults = {
   maxSseClients: 16,
   maxQueuedBytesPerClient: 1_048_576,
   sseHeartbeatMs: 15_000,
+  maxUploadBytes: 209_715_200,
 }
 
 export function resolveConfig(input: Partial<Config> = {}): Config {
@@ -31,7 +33,7 @@ export function resolveConfig(input: Partial<Config> = {}): Config {
   }
   if (config.host !== '127.0.0.1') fail('host must be 127.0.0.1')
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65_535) fail('port is out of range')
-  for (const key of ['maxRequestBodyBytes', 'maxPromptChars', 'maxSseClients', 'maxQueuedBytesPerClient', 'sseHeartbeatMs'] as const) {
+  for (const key of ['maxRequestBodyBytes', 'maxPromptChars', 'maxSseClients', 'maxQueuedBytesPerClient', 'sseHeartbeatMs', 'maxUploadBytes'] as const) {
     if (!Number.isInteger(config[key]) || config[key] <= 0) fail(`${key} must be a positive integer`)
   }
   return config

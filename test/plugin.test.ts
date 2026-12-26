@@ -24,6 +24,13 @@ const userEvent = event('user/message', 1, { id: 'm1', content: [{ type: 'text',
 
 const creations: any[] = []
 const commands: string[] = []
+const uploads: { kind: string; name?: string; bytes: number }[] = []
+async function stored(request: any, kind: string) {
+  let bytes = 0
+  try { for await (const chunk of request.data) bytes += chunk.length } catch (error) { throw Object.assign(new Error('wrapped'), { code: 'gateway/internal' }) }
+  uploads.push({ kind, name: request.name, bytes })
+  return { receiptId: randomUUID() }
+}
 
 const ctx = {
   workspaceRegistry: { archivedSessionIds: ['old'], list: () => [{ id: 'w1', title: 'Work', path: '/work', sessionIds: ['a'] }] },
@@ -60,6 +67,10 @@ const ctx = {
     prompt: async (request: any) => { prompts.push(request); return { accepted: true as const } },
   },
   permissionPresets: { catalog: () => ({ options: [{ value: 'read-only', name: 'Read Only' }, { value: 'workspace-write', name: 'Workspace Write' }] }) },
+  fileUploads: {
+    uploadStream: async (request: any) => stored(request, 'file'),
+    uploadImageStream: async (request: any) => stored(request, request.mediaType),
+  },
   commands: { execute: async (_agent: unknown, line: string) => { commands.push(line); return { result: { kind: 'success' } } } },
   on(name: string, listener: Function, options?: { prepend?: boolean }) {
     const list = listeners.get(name) ?? []
@@ -75,7 +86,7 @@ let stateDir = ''
 
 before(async () => {
   stateDir = await mkdtemp(join(tmpdir(), 'companion-'))
-  const server = await start(ctx, { allowedLogin: LOGIN, publicHost: HOST, port: 0, stateDir })
+  const server = await start(ctx, { allowedLogin: LOGIN, publicHost: HOST, port: 0, stateDir, maxUploadBytes: 1000 })
   port = (server.address() as AddressInfo).port
 })
 
@@ -239,3 +250,27 @@ test('reads and changes the model and permission of a Session', async () => {
   assert.equal((await post('/v1/sessions/old/permission', { preset: 'read-only' })).status, 409)
   assert.deepEqual(commands, ['/permission workspace-write'])
 })
+
+test('streams attachments and sends them with a prompt', async () => {
+  const send = (query: string, body: Buffer, headers: Record<string, string>) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const request = httpRequest({ port, method: 'POST', path: `/v1/sessions/a/uploads?${query}`, headers: { ...identity, ...headers } }, (response) => {
+      let text = ''
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode!, body: JSON.parse(text) }))
+    })
+    request.on('error', reject)
+    request.end(body)
+  })
+  const file = await send('name=a%20b.bin', Buffer.alloc(10), { 'content-type': 'application/octet-stream' })
+  assert.equal(file.status, 201)
+  assert.equal((await send('kind=image', Buffer.alloc(5), { 'content-type': 'image/png' })).status, 201)
+  assert.equal((await send('kind=image', Buffer.alloc(5), { 'content-type': 'image/heic' })).status, 400)
+  assert.equal((await send('', Buffer.alloc(1001), {})).status, 413)
+  assert.equal((await send('', Buffer.alloc(1001), { 'transfer-encoding': 'chunked' })).body.error.code, 'upload-too-large')
+  assert.deepEqual(uploads, [{ kind: 'file', name: 'a b.bin', bytes: 10 }, { kind: 'image/png', name: undefined, bytes: 5 }])
+
+  const sent = await call('/v1/sessions/a/prompts', { method: 'POST', body: { requestId: randomUUID(), text: '', attachments: [file.body.receiptId] } })
+  assert.equal(sent.status, 202)
+  assert.deepEqual(prompts.at(-1).content, [{ type: 'file', receiptId: file.body.receiptId }])
+})
+

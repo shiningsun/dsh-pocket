@@ -24,6 +24,17 @@ const remote: Record<string, [number, string, string, boolean?]> = {
 /** Map any thrown value to the public vocabulary without leaking DSH messages. */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error
+  const reason = (error as { details?: { reason?: unknown } } | null)?.details?.reason
+  if ((error as { code?: unknown } | null)?.code === 'session/attachment-invalid') {
+    if (reason === 'MODEL_DOES_NOT_SUPPORT_IMAGES') {
+      return new ApiError(400, 'image-not-supported', 'This model cannot see images. Switch model, or attach the picture through Files.')
+    }
+    if (reason === 'FILE_NOT_STAGED') return new ApiError(409, 'upload-expired', 'The upload is no longer available. Send it again.')
+    if (reason === 'IMAGE_TOO_LARGE' || reason === 'IMAGE_DIMENSION_TOO_LARGE' || reason === 'IMAGE_PIXELS_TOO_LARGE') {
+      return new ApiError(413, 'upload-too-large', 'That picture is too large. Attach it through Files instead.')
+    }
+    return new ApiError(400, 'attachment-invalid', 'DSH did not accept the attachment.')
+  }
   const code = (error as { code?: unknown } | null)?.code
   const known = typeof code === 'string' ? remote[code] : undefined
   if (known !== undefined) return new ApiError(...known)
