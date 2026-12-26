@@ -12,7 +12,7 @@ import { SseStream } from './sse.ts'
 import { upload } from './uploads.ts'
 
 export const API_VERSION = 1
-const PLUGIN_VERSION = '0.8.0'
+const PLUGIN_VERSION = '0.9.0'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGE = 30
 

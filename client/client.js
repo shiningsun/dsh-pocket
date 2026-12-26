@@ -3,6 +3,7 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-android-companion',
   factory: (require) => {
     const React = require('react')
+    const ReactDOM = require('react-dom')
     const h = React.createElement
     const PACKAGE = '@local/dsh-android-companion'
     const ENTRY = 'dsh-android-companion'
@@ -22,12 +23,31 @@ window.__ModuleLoader__.load({
     const FIELDS = [
       {
         key: 'allowedLogin', label: 'Allowed Tailscale login',
-        help: 'The Tailscale account your phone is signed in to, usually an email address. Every other account is refused.',
+        help: [
+          'The Tailscale account your phone is signed in to, usually an email address. Every other account is refused.',
+          '',
+          'To find it, run these in a terminal on this computer:',
+          '  tailscale ip -4',
+          '  tailscale whois <that IP>',
+          'and copy "Name" under "User".',
+          '',
+          'The Tailscale app on your phone shows the account it is signed in to.',
+        ].join('\n'),
         show: value => value ?? '', read: text => text.trim(),
       },
       {
         key: 'publicHost', label: 'Tailscale Serve address',
-        help: 'This computer\'s Tailscale name (desktop.tailnet.ts.net) or its Tailscale IP (100.x.y.z).',
+        help: [
+          "This computer's Tailscale name or its Tailscale IP. No https:// needed.",
+          '',
+          'Name (recommended), like desktop.tailnet.ts.net:',
+          '  "tailscale serve status" shows it, or run "tailscale whois <this computer\'s IP>" and copy "Name" under "Machine".',
+          '',
+          'IP, like 100.x.y.z:',
+          '  run "tailscale ip -4".',
+          '',
+          'Both are also listed at login.tailscale.com/admin/machines.',
+        ].join('\n'),
         show: value => splitAddress(value).name,
         read: text => {
           const { name } = splitAddress(text)
@@ -37,7 +57,13 @@ window.__ModuleLoader__.load({
       },
       {
         key: 'publicPort', label: 'Port',
-        help: 'With a name: the number after --https= in the serve command. With an IP: the port this plugin listens on.',
+        help: [
+          '8443 unless you chose another.',
+          '',
+          'With a name: the HTTPS port of Tailscale Serve, the number after --https= in the serve command. "tailscale serve status" shows it at the end of the address.',
+          '',
+          'With an IP: the port this plugin listens on. Tailscale Serve must not be using it.',
+        ].join('\n'),
         show: (value, all) => String(value ?? splitAddress(all.publicHost).port ?? 8443),
         read: text => {
           const port = Number(text)
@@ -47,7 +73,11 @@ window.__ModuleLoader__.load({
       },
       {
         key: 'maxUploadBytes', label: 'Largest upload (MB)',
-        help: 'Per photo, video or file, from 1 to 200.',
+        help: [
+          'The largest single photo, video or file the phone may send, from 1 to 200 MB.',
+          '',
+          'DSH keeps its copies under the "attachments" folder in your DSH home.',
+        ].join('\n'),
         show: value => (value === undefined ? '' : String(Math.round(value / MB))),
         read: text => {
           const size = Number(text)
@@ -69,6 +99,72 @@ window.__ModuleLoader__.load({
       background: primary ? 'var(--dsw-alias-button-primary-fill)' : 'transparent',
       color: primary ? 'var(--dsw-alias-label-primary-foreground)' : 'var(--dsw-alias-label-primary)',
     })
+
+    const CSS = [
+      '.dshac-info{display:inline-flex;align-items:center;justify-content:center;flex:none;width:15px;height:15px;padding:0;cursor:help;border-radius:50%;corner-shape:round;background:transparent;border:1px solid var(--dsw-alias-label-secondary);color:var(--dsw-alias-label-secondary);transition:color 140ms,border-color 140ms,background 140ms}',
+      '.dshac-info:hover,.dshac-info:focus-visible{outline:none;color:#0a84ff;border-color:#0a84ff;background:rgba(10,132,255,.12)}',
+      '.dshac-card{position:fixed;z-index:90;width:max-content;max-width:min(340px,calc(100vw - 20px));box-sizing:border-box;padding:10px 12px;font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:break-word;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 10px 30px rgba(0,0,0,.35)}',
+    ].join('')
+
+    // A small "i" whose card opens on hover, keyboard focus or tap. Modelled on the hint button of
+    // dsh-free-search (MIT, https://github.com/DDDMUC/dsh-free-search).
+    function InfoTip({ label, text }) {
+      const id = React.useId()
+      const [open, setOpen] = React.useState(false)
+      const [position, setPosition] = React.useState(null)
+      const button = React.useRef(null)
+      const card = React.useRef(null)
+      const timer = React.useRef(undefined)
+      const pointer = React.useRef('mouse')
+      // The short delays let the pointer cross to the card, to select a command in it.
+      const later = (next) => {
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => setOpen(next), next ? 150 : 200)
+      }
+      React.useEffect(() => () => clearTimeout(timer.current), [])
+      React.useLayoutEffect(() => {
+        if (!open) return setPosition(null)
+        const place = () => {
+          const anchor = button.current.getBoundingClientRect()
+          const { width, height } = card.current.getBoundingClientRect()
+          const left = Math.max(10, Math.min(anchor.left, window.innerWidth - width - 10))
+          const below = anchor.bottom + 6
+          const top = below + height > window.innerHeight - 10 ? Math.max(10, anchor.top - height - 6) : below
+          setPosition({ left, top })
+        }
+        const escape = (event) => { if (event.key === 'Escape') setOpen(false) }
+        place()
+        window.addEventListener('resize', place)
+        window.addEventListener('scroll', place, true)
+        document.addEventListener('keydown', escape, true)
+        return () => {
+          window.removeEventListener('resize', place)
+          window.removeEventListener('scroll', place, true)
+          document.removeEventListener('keydown', escape, true)
+        }
+      }, [open])
+      const hover = {
+        onPointerEnter: (event) => { if (event.pointerType === 'mouse') later(true) },
+        onPointerLeave: (event) => { if (event.pointerType === 'mouse') later(false) },
+      }
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button', className: 'dshac-info', ref: button, 'aria-label': 'About ' + label,
+          'aria-expanded': open, 'aria-describedby': open ? id : undefined, ...hover,
+          onPointerDown: (event) => { pointer.current = event.pointerType },
+          onClick: (event) => { if (pointer.current === 'touch' || event.detail === 0) setOpen(value => !value) },
+          onFocus: () => setOpen(true),
+          onBlur: () => later(false),
+        }, h('svg', { viewBox: '0 0 10 10', width: 10, height: 10, 'aria-hidden': true },
+          h('circle', { cx: 5, cy: 2.4, r: 1.05, fill: 'currentColor' }),
+          h('rect', { x: 4.05, y: 4.2, width: 1.9, height: 4.3, rx: 0.95, fill: 'currentColor' }))),
+        // Drawn on the body, so no surrounding panel can clip it.
+        open && ReactDOM.createPortal(
+          h('div', { id, role: 'tooltip', className: 'dshac-card', ref: card, style: position ?? { visibility: 'hidden' }, ...hover }, text),
+          document.body,
+        ),
+      )
+    }
 
     function Settings({ form }) {
       const state = React.useSyncExternalStore(
@@ -116,18 +212,22 @@ window.__ModuleLoader__.load({
       const address = splitAddress(shown(FIELDS[1])).name
       const port = shown(FIELDS[2])
       return h('form', { onSubmit: save, style: { display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 520 } },
+        h('style', null, CSS),
         h('h3', { style: { ...text, fontSize: 14, margin: 0 } }, 'Phone access'),
         incomplete && h('p', { style: { ...muted, color: 'var(--dsw-alias-state-warn-primary)' } }, 'The phone cannot connect until the login and the address are both set.'),
         isTailscaleIp(address) && h('p', { style: { ...muted, color: 'var(--dsw-alias-state-warn-primary)' } },
           'With an IP, the phone connects straight to this computer without Serve. Serve must not be using this port: run "tailscale serve --https=' + port + ' off". In the app, enter ' + address + ':' + port + '.'),
-        ...FIELDS.map(field => h('label', { key: field.key, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-          h('span', { style: { ...text, fontWeight: 500 } }, field.label),
+        ...FIELDS.map(field => h('div', { key: field.key, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            h('label', { htmlFor: 'dshac-' + field.key, style: { ...text, fontWeight: 500 } }, field.label),
+            h(InfoTip, { label: field.label, text: field.help }),
+          ),
           h('input', {
+            id: 'dshac-' + field.key,
             style: input, value: shown(field), spellCheck: false, autoComplete: 'off', disabled: saving || !state.writable && state.writable !== undefined,
             inputMode: field.key === 'maxUploadBytes' || field.key === 'publicPort' ? 'numeric' : 'text',
             onChange: event => edit(field, event.target.value),
           }),
-          h('span', { style: muted }, field.help),
         )),
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           h('button', { type: 'submit', style: button(true, !draft || saving), disabled: !draft || saving }, saving ? 'Saving…' : 'Save'),
