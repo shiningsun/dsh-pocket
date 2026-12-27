@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A whale in a chat bubble, for notifications. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="88" android:viewportHeight="88">
+    <group android:translateX="-6" android:translateY="-9">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M18 14H82Q94 14 94 26V66Q94 78 82 78H42L22 92V78H18Q6 78 6 66V26Q6 14 18 14ZM20.44 52.76C20.44 40.52 30.64 35.08 42.2 35.76C53.76 36.44 59.2 47.32 64.64 48C68.04 48 68.72 44.6 68.72 41.2C63.96 40.52 61.24 36.44 61.92 31.68C66.68 31.68 70.08 33.72 71.44 37.8C72.8 33.72 76.2 31.68 80.96 31.68C81.64 36.44 78.92 40.52 74.16 41.2C74.84 56.16 65.32 67.72 46.96 67.72C30.64 67.72 20.44 62.96 20.44 52.76ZM29.28 50.04a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0Z" />
+    </group>
+</vector>

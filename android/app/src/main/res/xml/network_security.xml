@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain HTTP is for Tailscale IPs, whose range cannot be listed here. normalizeBaseUrl refuses
+     every other unencrypted address, and Api sends nothing to an IP unless the VPN is up. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

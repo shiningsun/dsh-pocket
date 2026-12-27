@@ -1,2 +1,10 @@
 node_modules/
 *.log
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.p12
+keystore.properties
