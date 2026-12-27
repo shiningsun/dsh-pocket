@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ import { checkLogin, checkOrigin } from '../src/identity.ts'
 import { isTailscaleIp } from '../src/tailnet.ts'
 import { redact } from '../src/errors.ts'
 import { decodeHeader } from '../src/identity.ts'
-import { start } from '../src/index.ts'
+import { loadHostId, start } from '../src/index.ts'
 import { projectEvent } from '../src/projection.ts'
 
 const HOST = 'desk.example.ts.net:8443'
@@ -369,3 +369,17 @@ test('only the Tailscale range counts as a Tailscale IP', () => {
   for (const other of ['100.63.0.1', '100.128.0.1', '192.168.1.5', '127.0.0.1', '0.0.0.0', '100.64.0.256', 'pc.ts.net']) assert.ok(!isTailscaleIp(other), other)
 })
 
+
+test('the host ID carries over from the folder used before the rename', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pocket-'))
+  const previous = join(root, 'previous')
+  const fresh = await loadHostId(join(root, 'none'), join(root, 'missing'))
+  assert.ok(fresh)
+  await loadHostId(previous)
+  await writeFile(join(previous, 'host.json'), JSON.stringify({ hostId: 'paired' }))
+  assert.equal(await loadHostId(join(root, 'next'), previous), 'paired')
+  // Once copied, the new folder is the one that counts.
+  await writeFile(join(previous, 'host.json'), JSON.stringify({ hostId: 'changed' }))
+  assert.equal(await loadHostId(join(root, 'next'), previous), 'paired')
+  await rm(root, { recursive: true, force: true })
+})

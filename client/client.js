@@ -1,12 +1,12 @@
 // The plugin's settings section on DSH's Plugins page. Plain JavaScript: DSH serves this file as it is.
 window.__ModuleLoader__.load({
-  id: '@local/dsh-android-companion',
+  id: '@local/dsh-pocket',
   factory: (require) => {
     const React = require('react')
     const ReactDOM = require('react-dom')
     const h = React.createElement
-    const PACKAGE = '@local/dsh-android-companion'
-    const ENTRY = 'dsh-android-companion'
+    const PACKAGE = '@local/dsh-pocket'
+    const ENTRY = 'dsh-pocket'
     const MB = 1024 * 1024
 
     // An address may be pasted with its scheme and port.

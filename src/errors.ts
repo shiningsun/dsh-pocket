@@ -38,7 +38,7 @@ export function toApiError(error: unknown): ApiError {
   const code = (error as { code?: unknown } | null)?.code
   const known = typeof code === 'string' ? remote[code] : undefined
   if (known !== undefined) return new ApiError(...known)
-  return new ApiError(500, 'internal-error', 'The companion could not complete the request.', true)
+  return new ApiError(500, 'internal-error', 'DSH Pocket could not complete the request.', true)
 }
 
 /** Strip likely secrets and home paths from an Agent failure message and cap it. */

@@ -20,7 +20,7 @@ export function resolveConfig(input = {}) {
             ? { enumerable: true, get: () => live.get() ?? fallback }
             : { enumerable: true, writable: true, value });
     }
-    const fail = (message) => { throw new Error(`android companion config: ${message}`); };
+    const fail = (message) => { throw new Error(`dsh pocket config: ${message}`); };
     // Blank is allowed, so the settings page can appear: every request is refused until both are set.
     for (const key of ['allowedLogin', 'publicHost']) {
         if (typeof config[key] !== 'string')

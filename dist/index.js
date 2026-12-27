@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
@@ -7,7 +8,7 @@ import { resolveConfig } from './config.js';
 import { Hub } from './hub.js';
 import { buildServer } from './server.js';
 import { cachedWhois, isTailscaleIp } from './tailnet.js';
-export const name = 'dsh-android-companion';
+export const name = 'dsh-pocket';
 /** The volatile fields are the ones the settings page edits; they change without a restart. */
 export const Config = z.object({
     allowedLogin: z.string().default('').volatile(),
@@ -17,9 +18,18 @@ export const Config = z.object({
 });
 export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands', 'fileUploads'];
 /** A random identity, so the app can tell when a URL reaches a different Host. */
-async function loadHostId(directory) {
+export async function loadHostId(directory, previous) {
     const file = join(directory, 'host.json');
     await mkdir(directory, { recursive: true });
+    if (previous) {
+        try {
+            await copyFile(join(previous, 'host.json'), file, constants.COPYFILE_EXCL);
+        }
+        catch (error) {
+            if (!['ENOENT', 'EEXIST'].includes(error.code ?? ''))
+                throw error;
+        }
+    }
     try {
         await writeFile(file, JSON.stringify({ hostId: randomUUID() }), { flag: 'wx' });
     }
@@ -35,8 +45,10 @@ export async function apply(ctx, input) {
 }
 export async function start(ctx, input, tailnet = {}) {
     const config = resolveConfig(input);
-    const directory = config.stateDir ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'android-companion');
-    const hostId = await loadHostId(directory);
+    const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+    const directory = config.stateDir ?? join(home, 'dsh-pocket');
+    // Before the rename the ID lived in another folder; a new one would look like a different computer to the phone.
+    const hostId = await loadHostId(directory, config.stateDir ? undefined : join(home, 'android-' + 'companion'));
     const lifetime = new AbortController();
     const hub = new Hub();
     const { server, close } = buildServer({ ctx, config, hub, hostId, lifetime: lifetime.signal }, { isTailscaleIp, whois: cachedWhois(), pollMs: 2000, ...tailnet });
@@ -53,6 +65,6 @@ export async function start(ctx, input, tailnet = {}) {
             resolve();
         });
     });
-    ctx.logger?.info(`android companion listening on http://${config.host}:${config.port}`);
+    ctx.logger?.info(`dsh pocket listening on http://${config.host}:${config.port}`);
     return server;
 }

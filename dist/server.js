@@ -8,7 +8,7 @@ import { speechStatus, transcribe } from './speech.js';
 import { SseStream } from './sse.js';
 import { upload } from './uploads.js';
 export const API_VERSION = 1;
-const PLUGIN_VERSION = '0.10.0';
+const PLUGIN_VERSION = '0.11.0';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 30;
 export function buildServer(deps, tailnet) {
@@ -17,7 +17,7 @@ export function buildServer(deps, tailnet) {
         void handle(deps, streams, request, response).catch((error) => {
             const api = toApiError(error);
             if (api.status === 500)
-                deps.ctx.logger?.warn(`android companion: request failed: ${redact(String(error))}`);
+                deps.ctx.logger?.warn(`dsh pocket: request failed: ${redact(String(error))}`);
             if (response.headersSent)
                 return void response.destroy();
             json(response, api.status, { error: { code: api.code, message: api.message, retryable: api.retryable, requestId: randomUUID() } });
@@ -77,11 +77,11 @@ export function buildServer(deps, tailnet) {
                     });
                     open = { address, server: next };
                     failed = '';
-                    deps.ctx.logger?.info(`android companion also listening on http://${address}`);
+                    deps.ctx.logger?.info(`dsh pocket also listening on http://${address}`);
                 }
                 catch (error) {
                     if (failed !== address)
-                        deps.ctx.logger?.warn(`android companion: cannot listen on ${address}: ${redact(String(error))}`);
+                        deps.ctx.logger?.warn(`dsh pocket: cannot listen on ${address}: ${redact(String(error))}`);
                     failed = address;
                 }
             }
@@ -149,7 +149,7 @@ async function handle(deps, streams, request, response) {
     const serverTime = new Date().toISOString();
     checkOrigin(request.headers, config);
     if (route === 'GET /health') {
-        return json(response, 200, { service: 'dsh-android-companion', version: PLUGIN_VERSION, apiVersion: API_VERSION, hostId, serverTime });
+        return json(response, 200, { service: 'dsh-pocket', version: PLUGIN_VERSION, apiVersion: API_VERSION, hostId, serverTime });
     }
     const login = checkLogin(request.headers, config);
     const abort = new AbortController();
