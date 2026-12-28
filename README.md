@@ -12,6 +12,12 @@ dsh plugin --profile web add github:shiningsun/dsh-pocket
 
 Restart DSH, then follow the steps below.
 
+To update an installed plugin, run this and then restart DSH (running `add` again keeps the old version):
+
+```sh
+dsh plugin --profile web update @local/dsh-pocket
+```
+
 ## Set up (free)
 
 1. Install Tailscale on this computer from [tailscale.com/download](https://tailscale.com/download). Sign in with an account you already have, such as Google; this creates your Tailscale account.
