@@ -123,11 +123,12 @@ fun Notice(model: MainViewModel) {
 }
 
 @Composable
-fun SetupScreen(model: MainViewModel) {
+fun SetupScreen(model: MainViewModel, another: Boolean) {
+    BackHandler(another) { model.addComputer(false) }
     val busy by model.connecting.collectAsStateWithLifecycle()
     var url by rememberSaveable { mutableStateOf("") }
     Column(page.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Connect to your desktop", style = MaterialTheme.typography.headlineMedium)
+        Text(if (another) "Add a computer" else "Connect to your desktop", style = MaterialTheme.typography.headlineMedium)
         Text("Turn on Tailscale, signed in to the same account as the desktop, then enter the desktop's companion address: its tailnet name or its Tailscale IP, with the port.")
         OutlinedTextField(
             value = url,
@@ -139,7 +140,10 @@ fun SetupScreen(model: MainViewModel) {
             keyboardActions = KeyboardActions(onGo = { model.connect(url) }),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = { model.connect(url) }, enabled = !busy && url.isNotBlank()) { Text(if (busy) "Connecting…" else "Connect") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { model.connect(url) }, enabled = !busy && url.isNotBlank()) { Text(if (busy) "Connecting…" else "Connect") }
+            if (another) TextButton(onClick = { model.addComputer(false) }) { Text("Cancel") }
+        }
         Notice(model)
     }
 }

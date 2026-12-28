@@ -144,8 +144,11 @@ class EventService : Service() {
         return START_STICKY
     }
 
-    private fun statusText(state: LinkState) =
-        if (state.link == Link.READY) "Listening for approvals" else state.problem ?: "Connecting…"
+    private fun statusText(state: LinkState): String {
+        if (state.link != Link.READY) return state.problem ?: "Connecting…"
+        val host = (application as CompanionApp).connection.value?.let { Uri.parse(it.url).host }.orEmpty()
+        return "Listening for approvals on ${tailnetName(host) ?: host}"
+    }
 
     override fun onDestroy() {
         scope.cancel()

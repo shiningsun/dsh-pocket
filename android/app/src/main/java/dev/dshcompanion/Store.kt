@@ -35,6 +35,19 @@ class Store(context: Context) {
             }.commit()
         }
 
+    /** Every computer this phone has connected to; [connection] is the one in use. */
+    var computers: List<Connection>
+        get() {
+            // Versions before there was a list stored only the one in use.
+            val array = JSONArray(prefs.getString("computers", null) ?: return listOfNotNull(connection))
+            return (0 until array.length()).map { array.getJSONObject(it) }
+                .map { Connection(it.getString("url"), it.getString("hostId"), it.getString("login")) }
+        }
+        set(value) {
+            val array = JSONArray(value.map { JSONObject().put("url", it.url).put("hostId", it.hostId).put("login", it.login) })
+            prefs.edit().putString("computers", array.toString()).commit()
+        }
+
     fun loadOutbox(): List<Outgoing> {
         val array = JSONArray(prefs.getString("outbox", "[]"))
         return (0 until array.length()).map { array.getJSONObject(it) }.map {

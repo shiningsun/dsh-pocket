@@ -1,6 +1,10 @@
 /** The session sidebar, following DSH's desktop one: workspaces that expand into their sessions. */
 package dev.dshcompanion
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -122,6 +126,7 @@ private fun Sidebar(model: MainViewModel, current: String?, close: () -> Unit) {
     // Groups the user opened or shut; otherwise the one holding the open session is expanded.
     var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    val computers by model.app.computers.collectAsStateWithLifecycle()
     val groups = groupSessions(sessions.items, sessions.workspaces, archived)
 
     fun show(id: String) {
@@ -130,7 +135,7 @@ private fun Sidebar(model: MainViewModel, current: String?, close: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Device(connection?.url, connected)
+        Computers(model, connected)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             listOf("Workspaces", "Archived").forEachIndexed { index, label ->
                 SegmentedButton(
@@ -197,7 +202,10 @@ private fun Sidebar(model: MainViewModel, current: String?, close: () -> Unit) {
         HorizontalDivider()
         if (settings) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
             Text("${connection?.url}\nSigned in as ${connection?.login}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { activity.stopListening(); model.disconnect() }) { Text("Disconnect") }
+            OutlinedButton(onClick = {
+                if (computers.size <= 1) activity.stopListening()
+                model.disconnect()
+            }) { Text(if (computers.size <= 1) "Disconnect" else "Remove this computer") }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("DSH Pocket", Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleSmall)
@@ -210,22 +218,58 @@ private fun Sidebar(model: MainViewModel, current: String?, close: () -> Unit) {
     }
 }
 
-/** Which computer this phone is talking to, by its Tailscale name. */
+/** The computer's Tailscale name. An address typed as an IP is looked up, and stays an IP without MagicDNS. */
 @Composable
-private fun Device(url: String?, connected: Boolean) {
-    val host = url?.let { Uri.parse(it).host }.orEmpty()
-    // An address typed as an IP is looked up in Tailscale's DNS; without MagicDNS the IP stays.
-    val name by produceState(tailnetName(host) ?: host, host, connected) {
-        if (connected && tailnetName(host) == null) withContext(Dispatchers.IO) {
+private fun computerName(url: String, lookUp: Boolean): String {
+    val host = Uri.parse(url).host.orEmpty()
+    val name by produceState(tailnetName(host) ?: host, host, lookUp) {
+        if (lookUp && tailnetName(host) == null) withContext(Dispatchers.IO) {
             runCatching { tailnetName(InetAddress.getByName(host).canonicalHostName) }.getOrNull()
         }?.let { value = it }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(8.dp).background(if (connected) Color(0xFF22C55E) else Color(0xFFEF4444), CircleShape))
-        Text(if (connected) name else "No connected device", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+    return name
+}
+
+private val online = Color(0xFF22C55E)
+private val offline = Color(0xFFEF4444)
+
+@Composable
+private fun Dot(color: Color) = Box(Modifier.size(8.dp).background(color, CircleShape))
+
+/** Which computer this phone is talking to. Tapping it switches to another, or adds one. */
+@Composable
+private fun Computers(model: MainViewModel, connected: Boolean) {
+    val current by model.app.connection.collectAsStateWithLifecycle()
+    val computers by model.app.computers.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val name = computerName(current?.url.orEmpty(), connected)
+    Box(Modifier.padding(horizontal = 4.dp)) {
+        Row(
+            Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Switch computer") { open = true }
+                .heightIn(min = 40.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Dot(if (connected) online else offline)
+            Text(if (connected) name else "No connected device", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            Text("▾", style = MaterialTheme.typography.labelSmall)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            computers.forEach { computer ->
+                val inUse = computer.hostId == current?.hostId
+                // Null while asking. The others are asked each time the menu opens.
+                val answers by produceState<Boolean?>(null, computer) { if (!inUse) value = model.app.reachable(computer) }
+                val up = if (inUse) connected else answers
+                val label = computerName(computer.url, up == true)
+                DropdownMenuItem(
+                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Dot(when (up) { true -> online; false -> offline; null -> MaterialTheme.colorScheme.outline }) },
+                    trailingIcon = if (inUse) { { Text("✓") } } else null,
+                    onClick = { open = false; model.switchTo(computer) },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Add a computer…") }, onClick = { open = false; model.addComputer(true) })
+        }
     }
 }

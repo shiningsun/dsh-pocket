@@ -20,6 +20,8 @@ Restart DSH, then follow the steps below.
 4. On this computer, run `tailscale serve --bg --https=8443 41887`. If asked to enable HTTPS, approve it. This lists your computer's `ts.net` name in public certificate logs.
 5. Download the app from [Releases](https://github.com/shiningsun/dsh-pocket/releases/latest), open the APK on your phone and allow the install. Then connect to `https://<your-computer>.<your-tailnet>.ts.net:8443`.
 
+**More than one computer:** repeat these steps on each, then in the app tap the computer name at the top of the sidebar and choose **Add a computer**. You are notified about the selected computer only.
+
 To turn it off, run `tailscale serve --https=8443 off`. Do not use Tailscale Funnel.
 
 ## Before you use it

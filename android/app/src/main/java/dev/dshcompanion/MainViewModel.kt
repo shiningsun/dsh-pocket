@@ -45,6 +45,30 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     private val _connecting = MutableStateFlow(false)
     val connecting = _connecting.asStateFlow()
 
+    /** The address screen is showing, to add another computer. */
+    val adding = saved.getStateFlow("adding", false)
+
+    fun addComputer(show: Boolean) {
+        say(null)
+        saved["adding"] = show
+    }
+
+    fun switchTo(computer: Connection) {
+        if (computer == app.connection.value) return
+        forget()
+        app.switchTo(computer)
+    }
+
+    /** Drops everything shown from the computer being left. */
+    private fun forget() {
+        open(null)
+        say(null)
+        _settings.value = null
+        createIds.clear()
+        _sessions.value = Sessions()
+        _conversation.value = null
+    }
+
     private val _creating = MutableStateFlow(false)
     val creating = _creating.asStateFlow()
     /** Kept until a creation succeeds, so trying again reuses it. */
@@ -57,6 +81,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         viewModelScope.launch {
             try {
                 val sessionId = api.createSession(createIds.getOrPut(workspaceId) { UUID.randomUUID().toString() }, workspaceId)
+                if (app.api !== api) return@launch
                 createIds.remove(workspaceId)
                 say(null)
                 open(sessionId)
@@ -77,7 +102,8 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     suspend fun loadSettings(sessionId: String) {
         val api = app.api ?: return
         try {
-            _settings.value = Settings(sessionId, api.settings(sessionId), api.models(), api.permissions())
+            val loaded = Settings(sessionId, api.settings(sessionId), api.models(), api.permissions())
+            if (app.api === api) _settings.value = loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -125,8 +151,10 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         _connecting.value = true
         viewModelScope.launch {
             try {
+                val before = app.api
                 app.connect(url)
-                say(null)
+                if (app.api !== before) forget() else say(null)
+                saved["adding"] = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -138,11 +166,7 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
     }
 
     fun disconnect() {
-        open(null)
-        _settings.value = null
-        createIds.clear()
-        _sessions.value = Sessions()
-        _conversation.value = null
+        forget()
         app.disconnect()
     }
 
@@ -151,11 +175,12 @@ class MainViewModel(application: Application, private val saved: SavedStateHandl
         _sessions.update { it.copy(loading = true) }
         viewModelScope.launch {
             try {
-                _sessions.value = Sessions(api.sessions().sortedByDescending { it.updatedAt }, api.workspaces())
+                val loaded = Sessions(api.sessions().sortedByDescending { it.updatedAt }, api.workspaces())
+                if (app.api === api) _sessions.value = loaded
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _sessions.update { it.copy(loading = false, error = describe(e)) }
+                if (app.api === api) _sessions.update { it.copy(loading = false, error = describe(e)) }
             }
         }
     }

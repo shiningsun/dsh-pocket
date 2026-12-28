@@ -38,9 +38,10 @@ class MainActivity : ComponentActivity() {
                     val connection by model.app.connection.collectAsStateWithLifecycle()
                     val selected by model.selected.collectAsStateWithLifecycle()
                     LaunchedEffect(connection?.url) { if (connection != null) listen() }
+                    val adding by model.adding.collectAsStateWithLifecycle()
                     val session = selected
                     when {
-                        connection == null -> SetupScreen(model)
+                        connection == null || adding -> SetupScreen(model, another = connection != null)
                         else -> MainScreen(model, session)
                     }
                 }

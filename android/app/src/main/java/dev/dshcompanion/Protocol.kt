@@ -202,3 +202,10 @@ fun normalizeBaseUrl(input: String, allowLoopback: Boolean): String? {
 
 /** A computer's short Tailscale name from its full one, or null for anything else. */
 fun tailnetName(host: String): String? = host.trimEnd('.').takeIf { it.endsWith(".ts.net", ignoreCase = true) }?.substringBefore('.')
+
+/** The list with [computer] added, or put in place of the entry for the same computer or address. */
+fun List<Connection>.including(computer: Connection): List<Connection> {
+    fun same(other: Connection) = other.hostId == computer.hostId || other.url == computer.url
+    val at = indexOfFirst(::same).let { if (it < 0) size else it }
+    return filterNot(::same).toMutableList().apply { add(at, computer) }
+}

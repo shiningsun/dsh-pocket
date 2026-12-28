@@ -77,4 +77,16 @@ class ProtocolTest {
         assertEquals("desktop", tailnetName("desktop.example.ts.net."))
         assertEquals(null, tailnetName("100.101.102.103"))
     }
+
+    @Test fun computersAreListedOnce() {
+        val first = Connection("https://first.example.ts.net:8443", "one", "me")
+        val second = Connection("https://second.example.ts.net:8443", "two", "me")
+        val both = listOf(first).including(second)
+        assertEquals(listOf(first, second), both)
+        // The same computer at a new address, and a new install at a known address, replace their entries in place.
+        val moved = first.copy(url = "http://100.101.102.103:8443")
+        assertEquals(listOf(moved, second), both.including(moved))
+        val reinstalled = first.copy(hostId = "three")
+        assertEquals(listOf(reinstalled, second), both.including(reinstalled))
+    }
 }

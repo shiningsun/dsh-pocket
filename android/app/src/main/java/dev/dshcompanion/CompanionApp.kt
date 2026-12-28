@@ -32,6 +32,8 @@ class CompanionApp : Application() {
 
     private val _connection = MutableStateFlow<Connection?>(null)
     val connection = _connection.asStateFlow()
+    private val _computers = MutableStateFlow<List<Connection>>(emptyList())
+    val computers = _computers.asStateFlow()
     private val _link = MutableStateFlow(LinkState())
     val link = _link.asStateFlow()
     private val _attention = MutableStateFlow(Attention())
@@ -53,6 +55,7 @@ class CompanionApp : Application() {
         store = Store(this)
         notifier = Notifier(this)
         _connection.value = store.connection
+        _computers.value = store.computers
         api = _connection.value?.let { Api(it.url, ::vpnActive) }
         _outbox.value = store.loadOutbox()
         pruneThumbnails(this)
@@ -71,22 +74,51 @@ class CompanionApp : Application() {
         val me = candidate.me()
         if (me.optInt("apiVersion") != 1) throw ApiException("unsupported", "The desktop speaks a different API version.", false)
         val value = Connection(url, me.getString("hostId"), me.optString("login"))
-        store.connection = value
-        api = candidate
-        _attention.value = Attention()
-        _link.value = LinkState()
-        _connection.value = value
-        outboxWake.trySend(Unit)
+        remember(_computers.value.including(value))
+        switchTo(value)
     }
 
-    fun disconnect() {
-        store.connection = null
-        api = null
-        _connection.value = null
-        _attention.value = Attention()
-        notifier.cancelAll()
-        clearThumbnails(this)
+    /** Only the computer in use is listened to, and only its queued messages are sent. */
+    fun switchTo(computer: Connection?) {
+        store.connection = computer
+        if (api?.baseUrl != computer?.url) {
+            api = computer?.let { Api(it.url, ::vpnActive) }
+            _attention.value = Attention()
+            _link.value = LinkState()
+            _deciding.value = emptySet()
+            // They belong to the computer being left, and could not be answered from here.
+            notifier.cancelAll()
+        }
+        _connection.value = computer
+        retryNow()
     }
+
+    /** Forgets the computer in use and moves to another, if there is one. */
+    fun disconnect() {
+        val gone = _connection.value ?: return
+        _outbox.value.filter { it.hostId == gone.hostId }.forEach(::deleteCopies)
+        setOutbox(_outbox.value.filterNot { it.hostId == gone.hostId })
+        val rest = _computers.value - gone
+        remember(rest)
+        switchTo(rest.firstOrNull())
+        if (rest.isEmpty()) clearThumbnails(this)
+    }
+
+    private fun remember(computers: List<Connection>) {
+        store.computers = computers
+        _computers.value = computers
+    }
+
+    /** Whether a computer that is not in use answers right now. */
+    suspend fun reachable(computer: Connection): Boolean = withTimeoutOrNull(6_000) {
+        try {
+            Api(computer.url, ::vpnActive).me().optString("hostId") == computer.hostId
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    } == true
 
     /** Skip the current reconnect delay, for example when the app returns to the foreground. */
     fun retryNow() {
@@ -103,19 +135,19 @@ class CompanionApp : Application() {
             try {
                 _link.update { if (it.link == Link.READY) LinkState() else it }
                 if (api.me().optString("hostId") != expected) {
-                    lost(LinkState(Link.WRONG_HOST, "This address now reaches a different desktop. Disconnect and connect again."))
+                    lost(LinkState(Link.WRONG_HOST, "This address now reaches a different computer. Remove it and add it again."))
                 } else {
                     api.events().collect { frame ->
                         backoff = 1_000L
-                        onHostEvent(frame)
+                        if (api === this.api) onHostEvent(frame)
                     }
                 }
             } catch (e: CancellationException) {
-                lost(LinkState(Link.DEGRADED, "Not listening for updates."))
+                if (api === this.api) lost(LinkState(Link.DEGRADED, "Not listening for updates."))
                 throw e
             } catch (e: Exception) {
                 val denied = e is ApiException && (e.status == 401 || e.status == 403)
-                lost(LinkState(if (denied) Link.ACCESS_DENIED else Link.DEGRADED, describe(e)))
+                if (api === this.api) lost(LinkState(if (denied) Link.ACCESS_DENIED else Link.DEGRADED, describe(e)))
             }
             val woken = withTimeoutOrNull(backoff) { wake.receive() } != null
             backoff = if (woken) 1_000L else (backoff * 2).coerceAtMost(30_000L)
