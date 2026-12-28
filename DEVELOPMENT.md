@@ -1,6 +1,6 @@
 # DSH Pocket (desktop plugin)
 
-A DSH bundle that serves the mobile API on `127.0.0.1:41887`, with a settings section on its page under **Plugins**. Built against DSH `0.2.2-rc.5`.
+A DSH bundle that serves the mobile API on `127.0.0.1:41887`, with a settings section on its page under **Plugins**. Built against DSH `0.2.2-rc.5` and `0.4.0-rc.1`.
 
 ```sh
 pnpm install

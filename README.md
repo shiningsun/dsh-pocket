@@ -4,7 +4,7 @@ Use [DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) from your
 
 ## Install
 
-You need DSH (built and tested with `0.2.2-rc.5`) and Android 12 or later.
+You need DSH (tested with `0.2.2-rc.5` and `0.4.0-rc.1`) and Android 12 or later.
 
 ```sh
 dsh plugin --profile web add github:shiningsun/dsh-pocket

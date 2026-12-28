@@ -1,4 +1,4 @@
-/** The subset of DSH `0.2.2-rc.5` this plugin relies on. All DSH shapes live here. */
+/** The subset of DSH `0.2.2-rc.5` and `0.4.0-rc.1` this plugin relies on. All DSH shapes live here. */
 
 export interface WireEvent {
   type: string
@@ -25,13 +25,12 @@ export interface SessionSummary {
 
 export interface ModelSelection { provider: string; model: string; reasoningEffort?: string }
 
-export interface ModelCatalog {
-  default: ModelSelection
-  groups: readonly {
-    id: string
-    name: string
-    models: readonly { id: string; name: string; reasoning?: { efforts: readonly { id: string; name: string }[] } }[]
-  }[]
+export interface LlmRegistry {
+  listProviders(): readonly { id: string; name: string }[]
+  listModels(providerId: string): Promise<readonly { id: string; name: string }[]>
+  resolveModelInfo(providerId: string, modelId: string): Promise<{
+    reasoning?: { efforts: readonly { id: string; name: string }[] }
+  }>
 }
 
 export interface UploadRequest { sessionId: string; data: AsyncIterable<Uint8Array>; signal?: AbortSignal; name?: string }
@@ -43,7 +42,6 @@ export interface SpeechToText {
 }
 
 export interface SessionController {
-  modelCatalog(): Promise<ModelCatalog>
   selectModel(request: ModelSelection & { sessionId: string }): Promise<{ selected: ModelSelection }>
   projections(request: { sessionId: string }, signal: AbortSignal): Promise<{
     values: { modelSelection?: { next: ModelSelection | null }; permissions?: { currentValue: string } }
@@ -67,6 +65,8 @@ export interface Agent {
 
 export interface HostContext {
   sessionController: SessionController
+  llm: LlmRegistry
+  agentDefaultModel: { currentSelection(): ModelSelection }
   workspaceRegistry: {
     archivedSessionIds: readonly string[]
     list(): readonly { id: string; path: string; title: string; sessionIds: readonly string[] }[]

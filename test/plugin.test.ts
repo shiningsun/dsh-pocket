@@ -38,6 +38,15 @@ async function stored(request: any, kind: string) {
 
 const ctx = {
   workspaceRegistry: { archivedSessionIds: ['old'], list: () => [{ id: 'w1', title: 'Work', path: '/work', sessionIds: ['a'] }] },
+  agentDefaultModel: { currentSelection: () => ({ provider: 'p', model: 'm1' }) },
+  llm: {
+    listProviders: () => [{ id: 'p', name: 'P' }, { id: 'x', name: 'X' }],
+    listModels: async (provider: string) => {
+      if (provider === 'x') throw new Error('http://secret')
+      return [{ id: 'm1', name: 'M1' }]
+    },
+    resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'high', name: 'High' }] } }),
+  },
   sessionController: {
     list: async () => ({ items: [
       { sessionId: 'a', updatedAt: 0, running: false, blank: false, projections: { values: { title: 'A' } } },
@@ -51,11 +60,6 @@ const ctx = {
       await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
       followAborted = true
     },
-    modelCatalog: async () => ({
-      default: { provider: 'p', model: 'm1' },
-      groups: [{ id: 'p', name: 'P', models: [{ id: 'm1', name: 'M1' }] }],
-      failures: [{ id: 'x', name: 'X', message: 'http://secret' }],
-    }),
     selectModel: async (request: any) => {
       if (request.model === 'nope') throw Object.assign(new Error('x'), { code: 'session/model-unavailable' })
       return { selected: { provider: request.provider, model: request.model } }
@@ -247,7 +251,7 @@ test('creates a Session in a known workspace only', async () => {
 
 test('reads and changes the model and permission of a Session', async () => {
   const models = await call('/v1/models')
-  assert.equal(models.body.groups[0].models[0].model, 'm1')
+  assert.deepEqual(models.body.groups, [{ provider: 'p', name: 'P', models: [{ model: 'm1', name: 'M1', efforts: [{ id: 'high', name: 'High' }] }] }])
   assert.ok(!JSON.stringify(models.body).includes('secret'))
   assert.deepEqual((await call('/v1/sessions/a/settings')).body, { model: { provider: 'p', model: 'm1' }, permission: 'read-only' })
   assert.equal((await call('/v1/sessions/missing/settings')).status, 404)

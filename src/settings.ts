@@ -2,20 +2,32 @@
 import type { HostContext, ModelSelection } from './dsh.ts'
 import { ApiError } from './errors.ts'
 
+/**
+ * Built from the LLM registry, because the controller that offers a ready-made catalog
+ * differs between DSH versions.
+ */
 export async function modelChoices(ctx: HostContext) {
-  const catalog = await ctx.sessionController.modelCatalog()
-  // Provider failures are left out: their messages can carry endpoint details.
-  return {
-    groups: catalog.groups.map(({ id, name, models }) => ({
-      provider: id,
-      name,
-      models: models.map(model => ({
-        model: model.id,
-        name: model.name,
-        efforts: (model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name })),
-      })),
-    })),
-  }
+  const groups = await Promise.all(ctx.llm.listProviders().map(async ({ id, name }) => {
+    try {
+      const models = await ctx.llm.listModels(id)
+      return {
+        provider: id,
+        name,
+        models: await Promise.all(models.map(async (model) => {
+          const { reasoning } = await ctx.llm.resolveModelInfo(id, model.id)
+          return {
+            model: model.id,
+            name: model.name,
+            efforts: (reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name })),
+          }
+        })),
+      }
+    } catch {
+      // A failing provider is left out: its message can carry endpoint details.
+      return { provider: id, name, models: [] }
+    }
+  }))
+  return { groups: groups.filter(group => group.models.length > 0) }
 }
 
 export function permissionChoices(ctx: HostContext) {
@@ -25,7 +37,7 @@ export function permissionChoices(ctx: HostContext) {
 export async function sessionSettings(ctx: HostContext, sessionId: string, signal: AbortSignal) {
   const projections = await ctx.sessionController.projections({ sessionId }, signal)
   if (projections === null) throw new ApiError(404, 'session-not-found', 'The requested Session is not available.')
-  const model: ModelSelection = projections.values.modelSelection?.next ?? (await ctx.sessionController.modelCatalog()).default
+  const model: ModelSelection = projections.values.modelSelection?.next ?? ctx.agentDefaultModel.currentSelection()
   return { model, permission: projections.values.permissions?.currentValue ?? null }
 }
 

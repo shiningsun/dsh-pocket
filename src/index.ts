@@ -19,7 +19,7 @@ export const Config = z.object({
   maxUploadBytes: z.number().step(1).min(1_048_576).max(209_715_200).default(209_715_200).volatile(),
 })
 
-export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands', 'fileUploads']
+export const inject = ['sessionController', 'workspaceRegistry', 'permissionPresets', 'commands', 'fileUploads', 'llm', 'agentDefaultModel']
 
 /** A random identity, so the app can tell when a URL reaches a different Host. */
 export async function loadHostId(directory: string, previous?: string): Promise<string> {
